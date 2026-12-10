@@ -893,7 +893,7 @@ class EditorActivity : AppCompatActivity() {
         setBusy(true)
         lifecycleScope.launch {
             try {
-                mostrarStatus("Renderizando a prévia com todas as edições...")
+                mostrarStatus("Preparando prévia leve 480p...")
                 val out = Engine.applyLayout(
                     ctx = applicationContext,
                     input = file,
@@ -906,6 +906,7 @@ class EditorActivity : AppCompatActivity() {
                     hasAudio = hasAudio,
                     onProgress = { p -> runOnUiThread { setProgresso(p, "Renderizando prévia... ${p.toInt()}%") } },
                     outputDir = previewDirectory,
+                    previewMode = true,
                 )
                 renderedPreview = out.file
                 renderedPreviewRevision = requestedRevision

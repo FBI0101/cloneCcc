@@ -68,28 +68,35 @@ object VideoLayout {
         fx: Ajustes = Ajustes(),
         hasAudio: Boolean = false,
         totalDurationMs: Long? = null,
+        outW: Int = OUT_W,
+        outH: Int = OUT_H,
     ): String {
         // srcW/srcH = tamanho já recortado
-        val p = place(srcW, srcH, cfg)
-        val size = "${OUT_W}x$OUT_H"
+        val p = place(srcW, srcH, cfg, outW, outH)
+        val size = "${outW}x$outH"
         val parts = mutableListOf<String>()
+        val isLowResolutionPreview = outW < OUT_W || outH < OUT_H
+        val workingW = if (isLowResolutionPreview) outW * 2 else null
+        val workingH = if (isLowResolutionPreview) outH * 2 else null
 
         // Efeitos no vídeo original (recorte, espelho, filtros, nitidez, velocidade)
-        parts += "[0:v]${Effects.videoChain(fx)}[src]"
+        parts += "[0:v]${Effects.videoChain(fx, workingW, workingH)}[src]"
         if (hasAudio) Effects.audioChain(fx, totalDurationMs)?.let { parts += "[0:a]$it[a]" }
 
         val fgSrc: String
         if (cfg.fundo == Fundo.DESFOCADO) {
             parts += "[src]split=2[v0][v1]"
             // desfoca numa versão pequena (rápido) e depois amplia
-            parts += "[v0]scale=270:480:force_original_aspect_ratio=increase,crop=270:480," +
-                "boxblur=10:2,scale=$OUT_W:$OUT_H,setsar=1[bg]"
+            val blurW = max(2, outW / 4)
+            val blurH = max(2, outH / 4)
+            parts += "[v0]scale=$blurW:$blurH:force_original_aspect_ratio=increase,crop=$blurW:$blurH," +
+                "boxblur=10:2,scale=$outW:$outH,setsar=1[bg]"
             fgSrc = "[v1]"
         } else {
             fgSrc = "[src]"
             parts += when {
                 cfg.fundo == Fundo.IMAGEM && bgInput != null ->
-                    "[$bgInput:v]scale=$OUT_W:$OUT_H,setsar=1,fps=30,format=yuv420p[bg]"
+                    "[$bgInput:v]scale=$outW:$outH,setsar=1,fps=30,format=yuv420p[bg]"
                 cfg.fundo == Fundo.TRANSPARENTE ->
                     "color=c=black@0.0:s=$size:r=30,format=yuva420p[bg]"
                 else ->
@@ -103,8 +110,10 @@ object VideoLayout {
         parts += "[bg][fg]overlay=${p.x}:${p.y}:shortest=1$ovFmt[base]"
 
         val outFmt = if (alpha) "yuva420p" else "yuv420p"
+        val scaledTitleY = titleY?.let { (it.toFloat() * outH / OUT_H).toInt().coerceAtLeast(0) }
         val composedVideo = if (titleInput != null && titleY != null) {
-            "[base][$titleInput:v]overlay=0:$titleY$ovFmt,format=$outFmt"
+            parts += "[$titleInput:v]scale=$outW:$outH[title]"
+            "[base][title]overlay=0:${scaledTitleY ?: titleY}$ovFmt,format=$outFmt"
         } else {
             "[base]format=$outFmt"
         }

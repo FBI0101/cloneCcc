@@ -229,12 +229,15 @@ object Engine {
         hasAudio: Boolean,
         onProgress: (Float) -> Unit,
         outputDir: File? = null,
+        previewMode: Boolean = false,
     ): Output = withContext(Dispatchers.IO) {
         ensureReady(ctx)
         val dir = (outputDir ?: input.parentFile ?: error("Pasta do vídeo não encontrada.")).apply { mkdirs() }
         // duração real do resultado (corte + velocidade), para a barra de progresso
         val outMs = (fx.duracaoMs(durationMs) / fx.velocidade).toLong()
         val audioOut = hasAudio && !fx.semSom
+        val renderW = if (previewMode) 480 else VideoLayout.OUT_W
+        val renderH = if (previewMode) 854 else VideoLayout.OUT_H
 
         // Título vira um PNG transparente 1080px de largura, sobreposto pelo FFmpeg
         val titleBmp = TitleRenderer.render(title)
@@ -267,17 +270,22 @@ object Engine {
                 titleIdx = next++
             }
             val filter = VideoLayout.ffmpegFilter(
-                srcW, srcH, c, bgIdx, titleIdx, titleY, fx, hasAudio, totalDurationMs = durationMs,
+                srcW, srcH, c, bgIdx, titleIdx, titleY, fx, hasAudio,
+                totalDurationMs = durationMs, outW = renderW, outH = renderH,
             )
             val maps = if (audioOut) listOf("-map", "[v]", "-map", "[a]") else listOf("-map", "[v]", "-an")
             return args + listOf("-filter_complex", filter) + maps + codec + listOf(out.absolutePath)
         }
 
-        val aac = (if (audioOut) listOf("-c:a", "aac", "-b:a", "128k") else emptyList()) +
+        val audioBitrate = if (previewMode) "64k" else "128k"
+        val aac = (if (audioOut) listOf("-c:a", "aac", "-b:a", audioBitrate) else emptyList()) +
             listOf("-movflags", "+faststart")
-        val mp4Codecs = listOf(
-            listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23") + aac,
+        val mp4Codecs = if (previewMode) listOf(
+            listOf("-c:v", "libx264", "-preset", "ultrafast", "-crf", "30") + aac,
             // se o ffmpeg embutido não tiver x264, usa mpeg4 (sempre disponível)
+            listOf("-c:v", "mpeg4", "-q:v", "7") + aac,
+        ) else listOf(
+            listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23") + aac,
             listOf("-c:v", "mpeg4", "-q:v", "3") + aac,
         )
 
@@ -300,7 +308,7 @@ object Engine {
             val vp9 = listOf(
                 "-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "32",
                 "-deadline", "realtime", "-cpu-used", "8", "-row-mt", "1",
-            ) + (if (audioOut) listOf("-c:a", "libopus", "-b:a", "128k") else emptyList())
+            ) + (if (audioOut) listOf("-c:a", "libopus", "-b:a", audioBitrate) else emptyList())
             try {
                 FFmpegRunner.run(ctx, build(cfg, out, vp9), outMs, onProgress)
                 Output(out, "Salvo em WebM com fundo transparente (para usar em editores).")

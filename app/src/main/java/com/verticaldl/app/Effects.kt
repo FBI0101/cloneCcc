@@ -91,13 +91,16 @@ object Effects {
     }
 
     /** Cadeia de filtros de vídeo para a entrada 0 (sem rótulos). */
-    fun videoChain(fx: Ajustes): String {
+    fun videoChain(fx: Ajustes, workingW: Int? = null, workingH: Int? = null): String {
         val c = mutableListOf<String>()
         if (fx.temCrop) {
             val r = fx.crop
             c += "crop=iw*${f(r.width())}:ih*${f(r.height())}:iw*${f(r.left)}:ih*${f(r.top)}"
         }
         if (fx.espelhar) c += "hflip"
+        if (workingW != null && workingH != null) {
+            c += "scale=$workingW:$workingH:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=fast_bilinear"
+        }
         fx.preset.m?.let { m ->
             c += "colorchannelmixer=rr=${f(m[0])}:rg=${f(m[1])}:rb=${f(m[2])}:" +
                 "gr=${f(m[3])}:gg=${f(m[4])}:gb=${f(m[5])}:br=${f(m[6])}:bg=${f(m[7])}:bb=${f(m[8])}"
