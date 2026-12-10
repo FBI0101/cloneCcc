@@ -186,6 +186,20 @@
             android:textSize="12sp" />
 
         <TextView
+            android:id="@+id/txtTransitionTrack"
+            android:layout_width="match_parent"
+            android:layout_height="30dp"
+            android:layout_marginTop="3dp"
+            android:background="#24202C"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:paddingStart="10dp"
+            android:text="◇   Transição: nenhuma · toque para escolher"
+            android:textColor="#D9A8FF"
+            android:textSize="12sp" />
+
+        <TextView
             android:id="@+id/txtAudioTrack"
             android:layout_width="match_parent"
             android:layout_height="30dp"
@@ -206,7 +220,8 @@
         android:layout_height="0dp"
         android:layout_weight="0.62"
         android:background="#17171D"
-        android:fadeScrollbars="false">
+        android:fadeScrollbars="false"
+        android:visibility="gone">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -660,6 +675,12 @@
                 android:layout_width="wrap_content"
                 android:layout_height="54dp"
                 android:text="T Texto" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolTransition"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="◇ Transição" />
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/toolEffects"
                 style="@style/Widget.Material3.Button.TextButton"

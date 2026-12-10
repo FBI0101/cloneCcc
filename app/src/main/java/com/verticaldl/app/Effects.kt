@@ -33,6 +33,14 @@ enum class Preset(
     DRAMA("Drama", sat = 0.7f, con = 1.3f, bri = -0.03f),
 }
 
+/** Transições de borda disponíveis para um clipe único na timeline. */
+enum class TransicaoVideo(val titulo: String, val entrada: Boolean, val saida: Boolean) {
+    NENHUMA("Nenhuma", false, false),
+    ENTRADA("Fade de entrada", true, false),
+    SAIDA("Fade de saída", false, true),
+    AMBAS("Entrada + saída", true, true),
+}
+
 /**
  * Tudo que mexe no vídeo original antes de montar o 9:16.
  * crop = recorte normalizado (0..1) do quadro original.
@@ -50,6 +58,8 @@ data class Ajustes(
     val inicioMs: Long = 0L,
     val fimMs: Long = 0L,          // 0 = até o fim
     val crop: RectF = RectF(0f, 0f, 1f, 1f),
+    val transicaoEntradaMs: Long = 0L,
+    val transicaoSaidaMs: Long = 0L,
 ) {
     val temCrop get() = crop.left > 0.001f || crop.top > 0.001f || crop.right < 0.999f || crop.bottom < 0.999f
     val brilhoFinal get() = brilho + preset.bri
@@ -101,12 +111,38 @@ object Effects {
     }
 
     /** Cadeia de áudio, ou null quando sem som. */
-    fun audioChain(fx: Ajustes): String? {
+    fun audioChain(fx: Ajustes, totalMs: Long? = null): String? {
         if (fx.semSom) return null
         val c = mutableListOf<String>()
         if (fx.velocidade != 1f) c += "atempo=${f(fx.velocidade)}"
         if (fx.volume != 1f) c += "volume=${f(fx.volume)}"
+        val duracao = totalMs?.let { fx.duracaoMs(it) / 1000f / fx.velocidade.coerceAtLeast(0.1f) }
+        if (fx.transicaoEntradaMs > 0L) {
+            val fadeIn = duracao?.let { min(it, fx.transicaoEntradaMs / 1000f) } ?: (fx.transicaoEntradaMs / 1000f)
+            if (fadeIn > 0f) c += "afade=t=in:st=0:d=${f(fadeIn)}"
+        }
+        if (fx.transicaoSaidaMs > 0L && totalMs != null) {
+            val duracaoSaida = duracao ?: 0f
+            val fade = min(duracaoSaida, fx.transicaoSaidaMs / 1000f)
+            if (fade > 0f) c += "afade=t=out:st=${f((duracaoSaida - fade).coerceAtLeast(0f))}:d=${f(fade)}"
+        }
         return if (c.isEmpty()) "anull" else c.joinToString(",")
+    }
+
+    /** Filtros aplicados após compor fundo e texto, para a transição afetar o quadro inteiro. */
+    fun videoTransitionChain(fx: Ajustes, totalMs: Long?): String {
+        val c = mutableListOf<String>()
+        if (fx.transicaoEntradaMs > 0L) {
+            val duracao = totalMs?.let { fx.duracaoMs(it) / 1000f / fx.velocidade.coerceAtLeast(0.1f) }
+            val fadeIn = duracao?.let { min(it, fx.transicaoEntradaMs / 1000f) } ?: (fx.transicaoEntradaMs / 1000f)
+            if (fadeIn > 0f) c += "fade=t=in:st=0:d=${f(fadeIn)}:color=black"
+        }
+        if (fx.transicaoSaidaMs > 0L && totalMs != null) {
+            val duracao = fx.duracaoMs(totalMs) / 1000f / fx.velocidade.coerceAtLeast(0.1f)
+            val fade = min(duracao, fx.transicaoSaidaMs / 1000f)
+            if (fade > 0f) c += "fade=t=out:st=${f((duracao - fade).coerceAtLeast(0f))}:d=${f(fade)}:color=black"
+        }
+        return c.joinToString(",")
     }
 
     /** Tamanho do quadro depois do recorte (para a conta do 9:16). */

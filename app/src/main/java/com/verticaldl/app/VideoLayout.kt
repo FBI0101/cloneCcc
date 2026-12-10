@@ -67,6 +67,7 @@ object VideoLayout {
         titleY: Int? = null,
         fx: Ajustes = Ajustes(),
         hasAudio: Boolean = false,
+        totalDurationMs: Long? = null,
     ): String {
         // srcW/srcH = tamanho já recortado
         val p = place(srcW, srcH, cfg)
@@ -75,7 +76,7 @@ object VideoLayout {
 
         // Efeitos no vídeo original (recorte, espelho, filtros, nitidez, velocidade)
         parts += "[0:v]${Effects.videoChain(fx)}[src]"
-        if (hasAudio) Effects.audioChain(fx)?.let { parts += "[0:a]$it[a]" }
+        if (hasAudio) Effects.audioChain(fx, totalDurationMs)?.let { parts += "[0:a]$it[a]" }
 
         val fgSrc: String
         if (cfg.fundo == Fundo.DESFOCADO) {
@@ -102,11 +103,13 @@ object VideoLayout {
         parts += "[bg][fg]overlay=${p.x}:${p.y}:shortest=1$ovFmt[base]"
 
         val outFmt = if (alpha) "yuva420p" else "yuv420p"
-        parts += if (titleInput != null && titleY != null) {
-            "[base][$titleInput:v]overlay=0:$titleY$ovFmt,format=$outFmt[v]"
+        val composedVideo = if (titleInput != null && titleY != null) {
+            "[base][$titleInput:v]overlay=0:$titleY$ovFmt,format=$outFmt"
         } else {
-            "[base]format=$outFmt[v]"
+            "[base]format=$outFmt"
         }
+        val transition = Effects.videoTransitionChain(fx, totalDurationMs)
+        parts += if (transition.isBlank()) "$composedVideo[v]" else "$composedVideo,$transition[v]"
         return parts.joinToString(";")
     }
 

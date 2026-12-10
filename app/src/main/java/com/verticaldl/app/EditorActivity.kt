@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.widget.FrameLayout
+import android.view.ViewGroup
 import com.google.android.material.chip.ChipDrawable
 import com.google.android.material.chip.ChipGroup
 import com.google.android.material.slider.RangeSlider
@@ -26,6 +27,8 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.chip.Chip
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -38,7 +41,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Tela de edição: prévia fixa em cima, opções em rolagem, botões no rodapé. */
+/** Tela de edição: prévia e timeline fixas, com ferramentas em painéis inferiores. */
 class EditorActivity : AppCompatActivity() {
 
     companion object {
@@ -61,6 +64,8 @@ class EditorActivity : AppCompatActivity() {
 
     // Efeitos
     private var preset = Preset.ORIGINAL
+    private var transicao = TransicaoVideo.NENHUMA
+    private var duracaoTransicaoSeg = 0.6f
     private var inicioMs = 0L
     private var fimMs = 0L
     private val crop = RectF(0f, 0f, 1f, 1f)
@@ -98,6 +103,7 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var scrollOptions: ScrollView
     private lateinit var txtProjectTitle: TextView
     private lateinit var txtTitleTrack: TextView
+    private lateinit var txtTransitionTrack: TextView
     private lateinit var txtAudioTrack: TextView
     private lateinit var previewDirectory: File
     private lateinit var btnGerar: MaterialButton
@@ -209,6 +215,7 @@ class EditorActivity : AppCompatActivity() {
         scrollOptions = findViewById(R.id.scrollOptions)
         txtProjectTitle = findViewById(R.id.txtProjectTitle)
         txtTitleTrack = findViewById(R.id.txtTitleTrack)
+        txtTransitionTrack = findViewById(R.id.txtTransitionTrack)
         txtAudioTrack = findViewById(R.id.txtAudioTrack)
         btnGerar = findViewById(R.id.btnGerar)
         btnSemLayout = findViewById(R.id.btnSemLayout)
@@ -327,6 +334,8 @@ class EditorActivity : AppCompatActivity() {
         inicioMs = inicioMs,
         fimMs = fimMs,
         crop = RectF(crop),
+        transicaoEntradaMs = if (transicao.entrada) (duracaoTransicaoSeg * 1000).toLong() else 0L,
+        transicaoSaidaMs = if (transicao.saida) (duracaoTransicaoSeg * 1000).toLong() else 0L,
     )
 
     private fun abrirRecorte() {
@@ -430,22 +439,170 @@ class EditorActivity : AppCompatActivity() {
 
     private fun configurarAtalhosFerramentas() {
         val atalhos = listOf(
-            R.id.toolCut to R.id.sectionCut,
-            R.id.toolBackground to R.id.sectionBackground,
-            R.id.toolFilters to R.id.sectionFilters,
-            R.id.toolEffects to R.id.sectionFilters,
-            R.id.toolAdjust to R.id.sectionAdjustments,
-            R.id.toolSpeed to R.id.sectionSpeed,
-            R.id.toolText to R.id.swTitulo,
+            Triple(R.id.toolCut, "Editar clipe", R.id.sectionCut to R.id.sectionBackground),
+            Triple(R.id.toolSpeed, "Áudio e velocidade", R.id.sectionSpeed to R.id.swTitulo),
+            Triple(R.id.toolText, "Texto", R.id.swTitulo to null),
+            Triple(R.id.toolEffects, "Efeitos", R.id.sectionFilters to R.id.sectionAdjustments),
+            Triple(R.id.toolBackground, "Fundo e enquadramento", R.id.sectionBackground to R.id.sectionFilters),
+            Triple(R.id.toolFilters, "Filtros", R.id.sectionFilters to R.id.sectionAdjustments),
+            Triple(R.id.toolAdjust, "Ajustes de imagem", R.id.sectionAdjustments to R.id.sectionSpeed),
         )
-        atalhos.forEach { (buttonId, sectionId) ->
+        atalhos.forEach { (buttonId, titulo, faixa) ->
             findViewById<MaterialButton>(buttonId).setOnClickListener {
-                val target = findViewById<View>(sectionId)
-                val parent = target.parent as? View
-                val y = target.top + (parent?.top ?: 0)
-                scrollOptions.smoothScrollTo(0, (y - dp(12)).coerceAtLeast(0))
+                abrirMenuFerramenta(titulo, faixa.first, faixa.second)
             }
         }
+        findViewById<MaterialButton>(R.id.toolTransition).setOnClickListener { abrirMenuTransicao() }
+        txtTransitionTrack.setOnClickListener { abrirMenuTransicao() }
+    }
+
+    /** Move temporariamente as views reais do grupo para um bottom sheet, mantendo seus listeners. */
+    private fun abrirMenuFerramenta(titulo: String, inicioId: Int, fimId: Int?) {
+        val host = scrollOptions.getChildAt(0) as? ViewGroup ?: return
+        fun topLevelChild(id: Int): View {
+            var view = findViewById<View>(id)
+            while (view.parent !== host) view = view.parent as? View ?: return view
+            return view
+        }
+
+        val start = host.indexOfChild(topLevelChild(inicioId))
+        val end = fimId?.let { host.indexOfChild(topLevelChild(it)) } ?: host.childCount
+        if (start < 0 || end <= start) return
+
+        val views = (start until end).map { host.getChildAt(it) }
+        val savedParams = views.map { it.layoutParams }
+        views.forEach { host.removeView(it) }
+
+        val dialog = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(12))
+            setBackgroundColor(Color.rgb(24, 24, 30))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = titulo
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(MaterialButton(this).apply {
+            text = "Concluído"
+            setOnClickListener { dialog.dismiss() }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)))
+        root.addView(header)
+
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(4), 0, dp(12))
+        }
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(440)))
+        views.forEachIndexed { index, view -> body.addView(view, savedParams[index]) }
+
+        dialog.setOnDismissListener {
+            views.forEachIndexed { index, view ->
+                (view.parent as? ViewGroup)?.removeView(view)
+                host.addView(view, start + index, savedParams[index])
+            }
+        }
+        dialog.setOnShowListener {
+            dialog.behavior.peekHeight = dp(480)
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        }
+        dialog.setContentView(root)
+        dialog.show()
+    }
+
+    private fun abrirMenuTransicao() {
+        val dialog = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(20))
+            setBackgroundColor(Color.rgb(24, 24, 30))
+        }
+        root.addView(TextView(this).apply {
+            text = "Transição do clipe"
+            setTextColor(Color.WHITE)
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)))
+
+        root.addView(TextView(this).apply {
+            text = "Escolha o efeito nas bordas do clipe da timeline."
+            setTextColor(Color.LTGRAY)
+            textSize = 13f
+        })
+        val choices = ChipGroup(this).apply {
+            isSingleSelection = true
+            isSelectionRequired = true
+            chipSpacingHorizontal = dp(6)
+            chipSpacingVertical = dp(4)
+        }
+        TransicaoVideo.values().forEach { choice ->
+            val chip = Chip(this).apply {
+                text = choice.titulo
+                isCheckable = true
+                isChecked = choice == transicao
+                setOnClickListener {
+                    transicao = choice
+                    atualizarFaixas()
+                }
+            }
+            choices.addView(chip)
+        }
+        root.addView(choices, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        val durationLabel = TextView(this).apply {
+            setTextColor(Color.WHITE)
+            textSize = 14f
+            setPadding(0, dp(10), 0, 0)
+        }
+        fun updateDurationLabel(value: Float) {
+            durationLabel.text = "Duração: ${String.format(java.util.Locale.getDefault(), "%.1f s", value)}"
+        }
+        val slider = Slider(this).apply {
+            valueFrom = 0.2f
+            valueTo = 2f
+            stepSize = 0.1f
+            value = duracaoTransicaoSeg.coerceIn(valueFrom, valueTo)
+            addOnChangeListener { _, value, _ ->
+                duracaoTransicaoSeg = value
+                updateDurationLabel(value)
+                atualizarFaixas()
+            }
+        }
+        updateDurationLabel(slider.value)
+        root.addView(durationLabel)
+        root.addView(slider, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+        root.addView(TextView(this).apply {
+            text = "A transição será renderizada junto com texto, fundo, filtros e áudio. Toque em “Ver edição” para assistir ao resultado."
+            setTextColor(Color.LTGRAY)
+            textSize = 12f
+            setPadding(0, dp(4), 0, dp(12))
+        })
+        root.addView(MaterialButton(this).apply {
+            text = "Aplicar"
+            backgroundTintList = android.content.res.ColorStateList.valueOf(Color.rgb(18, 199, 216))
+            setTextColor(Color.BLACK)
+            setOnClickListener {
+                atualizarFaixas()
+                dialog.dismiss()
+            }
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48)))
+
+        dialog.setOnShowListener {
+            dialog.behavior.peekHeight = dp(420)
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        }
+        dialog.setContentView(root)
+        dialog.show()
     }
 
     private fun abrirGaleria() {
@@ -612,6 +769,12 @@ class EditorActivity : AppCompatActivity() {
             "T   Toque em Texto para adicionar"
         }
         txtTitleTrack.alpha = if (swTitulo.isChecked && text.isNotBlank()) 1f else 0.55f
+        txtTransitionTrack.text = if (transicao == TransicaoVideo.NENHUMA) {
+            "◇   Transição: nenhuma · toque para escolher"
+        } else {
+            val duracao = String.format(java.util.Locale.getDefault(), "%.1f s", duracaoTransicaoSeg)
+            "◇   ${transicao.titulo} · $duracao"
+        }
         txtAudioTrack.text = if (hasAudio) "♫   Áudio original · volume ${sldVolume.value.toInt()}%" else "♫   Este vídeo não tem áudio"
     }
 

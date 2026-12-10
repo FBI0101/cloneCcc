@@ -266,7 +266,9 @@ object Engine {
                 args += listOf("-i", titlePng.absolutePath)
                 titleIdx = next++
             }
-            val filter = VideoLayout.ffmpegFilter(srcW, srcH, c, bgIdx, titleIdx, titleY, fx, hasAudio)
+            val filter = VideoLayout.ffmpegFilter(
+                srcW, srcH, c, bgIdx, titleIdx, titleY, fx, hasAudio, totalDurationMs = durationMs,
+            )
             val maps = if (audioOut) listOf("-map", "[v]", "-map", "[a]") else listOf("-map", "[v]", "-an")
             return args + listOf("-filter_complex", filter) + maps + codec + listOf(out.absolutePath)
         }
