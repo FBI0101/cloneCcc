@@ -79,6 +79,9 @@ class EditorActivity : AppCompatActivity() {
 
     // Views
     private lateinit var preview: ImageView
+    private lateinit var previewContainer: FrameLayout
+    private lateinit var videoPreview: AspectRatioVideoView
+    private lateinit var btnPreviewToggle: MaterialButton
     private lateinit var frameViews: List<ImageView>
     private lateinit var chipCor: Chip
     private lateinit var chipDesfocado: Chip
@@ -121,6 +124,9 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var chipsVelocidade: ChipGroup
     private lateinit var sldVolume: Slider
     private lateinit var txtVolume: TextView
+    private var renderedPreview: File? = null
+    private var previewRevision = 0L
+    private var renderedPreviewRevision = -1L
 
     private val escolherFoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) {
@@ -155,6 +161,7 @@ class EditorActivity : AppCompatActivity() {
         previewDirectory = File(cacheDir, "editor-preview-${System.currentTimeMillis()}").apply { mkdirs() }
 
         bindViews()
+        configurarPlayerNaPrevia()
         montarPaleta()
         montarFiltros()
 
@@ -191,6 +198,8 @@ class EditorActivity : AppCompatActivity() {
 
     private fun bindViews() {
         preview = findViewById(R.id.preview)
+        previewContainer = findViewById(R.id.previewContainer)
+        btnPreviewToggle = findViewById(R.id.btnPreviewToggle)
         frameViews = listOf(findViewById(R.id.frame0), findViewById(R.id.frame1), findViewById(R.id.frame2))
         chipCor = findViewById(R.id.chipCor)
         chipDesfocado = findViewById(R.id.chipDesfocado)
@@ -232,6 +241,87 @@ class EditorActivity : AppCompatActivity() {
         chipsVelocidade = findViewById(R.id.chipsVelocidade)
         sldVolume = findViewById(R.id.sldVolume)
         txtVolume = findViewById(R.id.txtVolume)
+    }
+
+    private fun configurarPlayerNaPrevia() {
+        videoPreview = AspectRatioVideoView(this).apply { visibility = View.GONE }
+        previewContainer.addView(
+            videoPreview,
+            1,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                android.view.Gravity.CENTER,
+            ),
+        )
+        preview.setOnClickListener { abrirOuAlternarPrevia() }
+        previewContainer.setOnClickListener { abrirOuAlternarPrevia() }
+        btnPreviewToggle.setOnClickListener { abrirOuAlternarPrevia() }
+        videoPreview.setOnClickListener { abrirOuAlternarPrevia() }
+    }
+
+    private fun abrirOuAlternarPrevia() {
+        if (busy) return
+        if (videoPreview.visibility == View.VISIBLE) {
+            if (videoPreview.isPlaying) {
+                videoPreview.pause()
+                btnPreviewToggle.text = "▶"
+                btnPreviewToggle.contentDescription = "Continuar reprodução"
+                btnPreviewToggle.visibility = View.VISIBLE
+                mostrarStatus("Prévia pausada · toque no vídeo para continuar")
+            } else {
+                videoPreview.start()
+                btnPreviewToggle.visibility = View.GONE
+                mostrarStatus("Reproduzindo prévia editada · toque no vídeo para pausar")
+            }
+            return
+        }
+
+        val cached = renderedPreview
+        if (cached != null && cached.isFile && renderedPreviewRevision == previewRevision) {
+            iniciarReproducaoPrevia(cached)
+        } else {
+            previsualizarEdicao()
+        }
+    }
+
+    private fun iniciarReproducaoPrevia(video: File) {
+        if (!video.isFile || video.length() <= 0L) {
+            mostrarStatus("Arquivo de prévia não encontrado. Toque no vídeo para gerar novamente.")
+            return
+        }
+        videoPreview.stopPlayback()
+        preview.visibility = View.GONE
+        videoPreview.visibility = View.VISIBLE
+        btnPreviewToggle.text = "▶"
+        btnPreviewToggle.contentDescription = "Pausar prévia editada"
+        btnPreviewToggle.visibility = View.VISIBLE
+        videoPreview.setOnPreparedListener { player ->
+            player.isLooping = true
+            videoPreview.start()
+            btnPreviewToggle.visibility = View.GONE
+            mostrarStatus("Reproduzindo prévia editada · toque no vídeo para pausar")
+        }
+        videoPreview.setOnErrorListener { _, _, _ ->
+            videoPreview.stopPlayback()
+            videoPreview.visibility = View.GONE
+            preview.visibility = View.VISIBLE
+            btnPreviewToggle.text = "▶"
+            btnPreviewToggle.visibility = View.VISIBLE
+            mostrarStatus("Não consegui reproduzir a prévia neste formato.")
+            true
+        }
+        videoPreview.setVideoURI(Uri.fromFile(video))
+    }
+
+    private fun pararReproducaoPrevia() {
+        if (!::videoPreview.isInitialized) return
+        if (videoPreview.visibility == View.VISIBLE) videoPreview.stopPlayback()
+        videoPreview.visibility = View.GONE
+        preview.visibility = View.VISIBLE
+        btnPreviewToggle.text = "▶"
+        btnPreviewToggle.contentDescription = "Reproduzir prévia editada"
+        btnPreviewToggle.visibility = View.VISIBLE
     }
 
     // ---------------- Cortar / Filtros / Ajustes ----------------
@@ -429,8 +519,9 @@ class EditorActivity : AppCompatActivity() {
         btnCompartilhar.setOnClickListener {
             ultimoVideo?.let { (uri, mime) -> ShareHelper.show(this, uri, mime, "Compartilhar em:") }
         }
-        findViewById<MaterialButton>(R.id.btnAssistirOrigem).setOnClickListener { previsualizarEdicao() }
+        findViewById<MaterialButton>(R.id.btnAssistirOrigem).setOnClickListener { abrirOuAlternarPrevia() }
         findViewById<MaterialButton>(R.id.btnReproduzirOriginal).setOnClickListener {
+            pararReproducaoPrevia()
             startActivity(Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_FILE, file.absolutePath)
                 .putExtra(PlayerActivity.EXTRA_TITLE, "Vídeo original"))
@@ -743,6 +834,8 @@ class EditorActivity : AppCompatActivity() {
     )
 
     private fun atualizar() {
+        previewRevision++
+        if (::videoPreview.isInitialized && videoPreview.visibility == View.VISIBLE) pararReproducaoPrevia()
         atualizarFaixas()
         if (frames.isEmpty()) return
         val t = titleCfg()
@@ -782,6 +875,11 @@ class EditorActivity : AppCompatActivity() {
 
     private fun previsualizarEdicao() {
         if (busy) return
+        val cached = renderedPreview
+        if (cached != null && cached.isFile && renderedPreviewRevision == previewRevision) {
+            iniciarReproducaoPrevia(cached)
+            return
+        }
         if (frames.isEmpty() || durationMs <= 0L) {
             toast("Aguarde a leitura do vídeo terminar para criar a prévia.")
             return
@@ -791,6 +889,7 @@ class EditorActivity : AppCompatActivity() {
         val (w, h) = Effects.croppedSize(frame.width, frame.height, fx)
         val layout = layoutCfg()
         val title = titleCfg()
+        val requestedRevision = previewRevision
         setBusy(true)
         lifecycleScope.launch {
             try {
@@ -808,11 +907,13 @@ class EditorActivity : AppCompatActivity() {
                     onProgress = { p -> runOnUiThread { setProgresso(p, "Renderizando prévia... ${p.toInt()}%") } },
                     outputDir = previewDirectory,
                 )
-                startActivity(
-                    Intent(this@EditorActivity, PlayerActivity::class.java)
-                        .putExtra(PlayerActivity.EXTRA_FILE, out.file.absolutePath)
-                        .putExtra(PlayerActivity.EXTRA_TITLE, "Prévia da edição")
-                )
+                renderedPreview = out.file
+                renderedPreviewRevision = requestedRevision
+                if (requestedRevision == previewRevision) {
+                    iniciarReproducaoPrevia(out.file)
+                } else {
+                    mostrarStatus("As edições mudaram durante a renderização. Toque no vídeo para gerar a prévia atualizada.")
+                }
             } catch (e: Exception) {
                 mostrarStatus("Não consegui gerar a prévia: ${e.message?.take(300)}")
             } finally {
@@ -868,9 +969,11 @@ class EditorActivity : AppCompatActivity() {
     // ---------------- UI ----------------
 
     private fun setBusy(b: Boolean) {
+        if (b && ::videoPreview.isInitialized && videoPreview.visibility == View.VISIBLE) pararReproducaoPrevia()
         busy = b
         btnGerar.isEnabled = !b
         btnSemLayout.isEnabled = !b
+        btnPreviewToggle.isEnabled = !b
         findViewById<MaterialButton>(R.id.btnAssistirOrigem).isEnabled = !b
         findViewById<MaterialButton>(R.id.btnReproduzirOriginal).isEnabled = !b
         progress.visibility = if (b) View.VISIBLE else View.GONE
@@ -894,4 +997,33 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    override fun onPause() {
+        if (::videoPreview.isInitialized && videoPreview.isPlaying) {
+            videoPreview.pause()
+            btnPreviewToggle.text = "▶"
+            btnPreviewToggle.visibility = View.VISIBLE
+        }
+        super.onPause()
+    }
+
+    override fun onDestroy() {
+        if (::videoPreview.isInitialized) videoPreview.stopPlayback()
+        super.onDestroy()
+    }
+
+    /** Mantém a saída 9:16 centralizada, como no quadro de prévia estático. */
+    private class AspectRatioVideoView(context: android.content.Context) : android.widget.VideoView(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val maxWidth = View.MeasureSpec.getSize(widthMeasureSpec)
+            val maxHeight = View.MeasureSpec.getSize(heightMeasureSpec)
+            if (maxWidth <= 0 || maxHeight <= 0) {
+                super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+                return
+            }
+            val width = min(maxWidth.toFloat(), maxHeight * 9f / 16f).toInt().coerceAtLeast(1)
+            val height = min(maxHeight.toFloat(), width * 16f / 9f).toInt().coerceAtLeast(1)
+            setMeasuredDimension(width, height)
+        }
+    }
 }

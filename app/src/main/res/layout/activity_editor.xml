@@ -52,6 +52,7 @@
 
     <!-- ===== PRÉVIA FIXA ===== -->
     <FrameLayout
+        android:id="@+id/previewContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1.25"
@@ -64,6 +65,22 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:scaleType="fitCenter" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnPreviewToggle"
+            style="@style/Widget.Material3.Button"
+            android:layout_width="56dp"
+            android:layout_height="56dp"
+            android:layout_gravity="center"
+            android:backgroundTint="#B3000000"
+            android:contentDescription="Reproduzir prévia editada"
+            android:minWidth="56dp"
+            android:minHeight="56dp"
+            android:padding="0dp"
+            android:text="▶"
+            android:textColor="#FFFFFF"
+            android:textSize="22sp"
+            app:cornerRadius="28dp" />
 
     </FrameLayout>
 
