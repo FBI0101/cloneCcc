@@ -1,20 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Prévia fixa em cima, opções numa rolagem embaixo, botões fixos no rodapé -->
+<!-- Editor móvel: prévia, timeline, ajustes e ferramentas fixas na base. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0E0E0E"
+    android:background="#101013"
     android:orientation="vertical">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:background="#111116"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFecharEditor"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="Fechar editor"
+            android:minWidth="48dp"
+            android:text="×"
+            android:textSize="28sp" />
+
+        <TextView
+            android:id="@+id/txtProjectTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:text="Novo projeto"
+            android:textColor="#F5F4F7"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnGerar"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:backgroundTint="#12C7D8"
+            android:text="Exportar"
+            android:textColor="#071719"
+            android:textStyle="bold"
+            app:cornerRadius="12dp" />
+    </LinearLayout>
 
     <!-- ===== PRÉVIA FIXA ===== -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_weight="1.25"
         android:background="#000000"
-        android:paddingTop="8dp"
-        android:paddingBottom="6dp">
+        android:paddingTop="4dp"
+        android:paddingBottom="4dp">
 
         <ImageView
             android:id="@+id/preview"
@@ -22,45 +65,79 @@
             android:layout_height="match_parent"
             android:scaleType="fitCenter" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAssistirOrigem"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="12dp"
-            android:text="Reproduzir vídeo" />
     </FrameLayout>
 
-    <!-- Escolher qual momento aparece na prévia -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:background="#000000"
+        android:layout_height="44dp"
+        android:background="#111116"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAssistirOrigem"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:text="▶  Ver edição"
+            android:textColor="#20C9D8"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="end|center_vertical"
+            android:text="Efeitos incluídos"
+            android:textColor="#85848D"
+            android:textSize="11sp" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnReproduzirOriginal"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="40dp"
+            android:text="Original"
+            android:textColor="#A5A4AD"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <!-- Miniaturas como faixa do clipe -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="54dp"
+        android:background="#17171D"
         android:gravity="center"
         android:orientation="horizontal"
-        android:paddingBottom="6dp">
+        android:paddingStart="12dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="2dp">
 
         <ImageView
             android:id="@+id/frame0"
-            android:layout_width="72dp"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:padding="2dp"
             android:scaleType="centerCrop" />
 
         <ImageView
             android:id="@+id/frame1"
-            android:layout_width="72dp"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="6dp"
+            android:layout_marginStart="4dp"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
             android:padding="2dp"
             android:scaleType="centerCrop" />
 
         <ImageView
             android:id="@+id/frame2"
-            android:layout_width="72dp"
+            android:layout_width="0dp"
             android:layout_height="match_parent"
+            android:layout_weight="1"
             android:padding="2dp"
             android:scaleType="centerCrop" />
     </LinearLayout>
@@ -93,69 +170,41 @@
             android:valueFrom="0"
             android:valueTo="1"
             app:values="@array/trecho_inicial" />
+
+        <TextView
+            android:id="@+id/txtTitleTrack"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="2dp"
+            android:background="#1D2528"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:maxLines="1"
+            android:paddingStart="10dp"
+            android:text="T   Texto do vídeo"
+            android:textColor="#80EAF2"
+            android:textSize="12sp" />
+
+        <TextView
+            android:id="@+id/txtAudioTrack"
+            android:layout_width="match_parent"
+            android:layout_height="30dp"
+            android:layout_marginTop="3dp"
+            android:background="#1B1B22"
+            android:gravity="center_vertical"
+            android:paddingStart="10dp"
+            android:text="♫   Áudio original"
+            android:textColor="#B6B5BE"
+            android:textSize="12sp" />
     </LinearLayout>
 
-    <HorizontalScrollView
-        android:id="@+id/toolbarTools"
-        android:layout_width="match_parent"
-        android:layout_height="54dp"
-        android:background="#111116"
-        android:fillViewport="false"
-        android:scrollbars="none">
-
-        <LinearLayout
-            android:layout_width="wrap_content"
-            android:layout_height="match_parent"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolCut"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:text="Cortar" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolBackground"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:text="Fundo" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolFilters"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:text="Filtros" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolAdjust"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:text="Ajustes" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolSpeed"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:text="Velocidade" />
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/toolText"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="44dp"
-                android:text="Texto" />
-        </LinearLayout>
-    </HorizontalScrollView>
 
     <!-- ===== OPÇÕES (ROLAGEM) ===== -->
     <ScrollView
         android:id="@+id/scrollOptions"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1.1"
+        android:layout_weight="0.62"
         android:background="#17171D"
         android:fadeScrollbars="false">
 
@@ -577,11 +626,72 @@
         </LinearLayout>
     </ScrollView>
 
+    <HorizontalScrollView
+        android:id="@+id/toolbarTools"
+        android:layout_width="match_parent"
+        android:layout_height="64dp"
+        android:background="#111116"
+        android:fillViewport="false"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="match_parent"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolCut"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="✂ Editar" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolSpeed"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="♫ Áudio" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolText"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="T Texto" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolEffects"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="✧ Efeitos" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolBackground"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="▣ Camada" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolFilters"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="◌ Filtros" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/toolAdjust"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="54dp"
+                android:text="☷ Ajustar" />
+        </LinearLayout>
+    </HorizontalScrollView>
+
     <!-- ===== RODAPÉ FIXO ===== -->
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="#141414"
+        android:background="#111116"
         android:orientation="vertical"
         android:paddingStart="16dp"
         android:paddingTop="8dp"
@@ -605,30 +715,13 @@
             android:textSize="13sp"
             android:visibility="gone" />
 
-        <LinearLayout
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnSemLayout"
+            style="@style/Widget.Material3.Button.OutlinedButton"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSemLayout"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:text="Sem layout" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnGerar"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1.4"
-                android:backgroundTint="#B8F35A"
-                android:text="Exportar"
-                android:textColor="#11120D" />
-        </LinearLayout>
+            android:layout_height="44dp"
+            android:layout_marginTop="4dp"
+            android:text="Salvar sem edição" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnCompartilhar"

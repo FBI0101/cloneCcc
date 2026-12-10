@@ -96,6 +96,10 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var progress: LinearProgressIndicator
     private lateinit var txtStatus: TextView
     private lateinit var scrollOptions: ScrollView
+    private lateinit var txtProjectTitle: TextView
+    private lateinit var txtTitleTrack: TextView
+    private lateinit var txtAudioTrack: TextView
+    private lateinit var previewDirectory: File
     private lateinit var btnGerar: MaterialButton
     private lateinit var btnSemLayout: MaterialButton
     private lateinit var btnCompartilhar: MaterialButton
@@ -142,11 +146,13 @@ class EditorActivity : AppCompatActivity() {
         }
         file = File(path)
         val videoTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        previewDirectory = File(cacheDir, "editor-preview-${System.currentTimeMillis()}").apply { mkdirs() }
 
         bindViews()
         montarPaleta()
         montarFiltros()
 
+        txtProjectTitle.text = videoTitle.ifBlank { file.nameWithoutExtension }.take(32)
         edtTitulo.setText(videoTitle)
         swTitulo.isChecked = videoTitle.isNotBlank()
         boxTitulo.visibility = if (swTitulo.isChecked) View.VISIBLE else View.GONE
@@ -164,6 +170,7 @@ class EditorActivity : AppCompatActivity() {
                 hasAudio = info.hasAudio
                 sldVolume.isEnabled = hasAudio
                 atualizarVolume()
+                atualizarFaixas()
                 configurarTrecho()
                 frameIdx = frames.size / 2
                 frames.forEachIndexed { i, b -> frameViews.getOrNull(i)?.setImageBitmap(b) }
@@ -200,6 +207,9 @@ class EditorActivity : AppCompatActivity() {
         progress = findViewById(R.id.progress)
         txtStatus = findViewById(R.id.txtStatus)
         scrollOptions = findViewById(R.id.scrollOptions)
+        txtProjectTitle = findViewById(R.id.txtProjectTitle)
+        txtTitleTrack = findViewById(R.id.txtTitleTrack)
+        txtAudioTrack = findViewById(R.id.txtAudioTrack)
         btnGerar = findViewById(R.id.btnGerar)
         btnSemLayout = findViewById(R.id.btnSemLayout)
         btnCompartilhar = findViewById(R.id.btnCompartilhar)
@@ -379,6 +389,7 @@ class EditorActivity : AppCompatActivity() {
         }
         btnFoto.setOnClickListener { abrirGaleria() }
 
+        findViewById<MaterialButton>(R.id.btnFecharEditor).setOnClickListener { finish() }
         swTitulo.setOnCheckedChangeListener { _, on ->
             boxTitulo.visibility = if (on) View.VISIBLE else View.GONE
             atualizar()
@@ -409,7 +420,8 @@ class EditorActivity : AppCompatActivity() {
         btnCompartilhar.setOnClickListener {
             ultimoVideo?.let { (uri, mime) -> ShareHelper.show(this, uri, mime, "Compartilhar em:") }
         }
-        findViewById<MaterialButton>(R.id.btnAssistirOrigem).setOnClickListener {
+        findViewById<MaterialButton>(R.id.btnAssistirOrigem).setOnClickListener { previsualizarEdicao() }
+        findViewById<MaterialButton>(R.id.btnReproduzirOriginal).setOnClickListener {
             startActivity(Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_FILE, file.absolutePath)
                 .putExtra(PlayerActivity.EXTRA_TITLE, "Vídeo original"))
@@ -421,6 +433,7 @@ class EditorActivity : AppCompatActivity() {
             R.id.toolCut to R.id.sectionCut,
             R.id.toolBackground to R.id.sectionBackground,
             R.id.toolFilters to R.id.sectionFilters,
+            R.id.toolEffects to R.id.sectionFilters,
             R.id.toolAdjust to R.id.sectionAdjustments,
             R.id.toolSpeed to R.id.sectionSpeed,
             R.id.toolText to R.id.swTitulo,
@@ -573,6 +586,7 @@ class EditorActivity : AppCompatActivity() {
     )
 
     private fun atualizar() {
+        atualizarFaixas()
         if (frames.isEmpty()) return
         val t = titleCfg()
         titleBmp?.recycle()
@@ -585,11 +599,64 @@ class EditorActivity : AppCompatActivity() {
 
     private fun marcarFrame() {
         frameViews.forEachIndexed { i, v ->
-            v.setBackgroundColor(if (i == frameIdx) Color.parseColor("#F08A24") else Color.TRANSPARENT)
+            v.setBackgroundColor(if (i == frameIdx) Color.parseColor("#12C7D8") else Color.TRANSPARENT)
         }
     }
 
-    // ---------------- Gerar / salvar ----------------
+    private fun atualizarFaixas() {
+        if (!::txtTitleTrack.isInitialized) return
+        val text = edtTitulo.text?.toString()?.replace("\n", " ")?.trim().orEmpty()
+        txtTitleTrack.text = if (swTitulo.isChecked && text.isNotBlank()) {
+            "T   $text"
+        } else {
+            "T   Toque em Texto para adicionar"
+        }
+        txtTitleTrack.alpha = if (swTitulo.isChecked && text.isNotBlank()) 1f else 0.55f
+        txtAudioTrack.text = if (hasAudio) "♫   Áudio original · volume ${sldVolume.value.toInt()}%" else "♫   Este vídeo não tem áudio"
+    }
+
+    // ---------------- Prévia renderizada / Gerar ----------------
+
+    private fun previsualizarEdicao() {
+        if (busy) return
+        if (frames.isEmpty() || durationMs <= 0L) {
+            toast("Aguarde a leitura do vídeo terminar para criar a prévia.")
+            return
+        }
+        val frame = frames[frameIdx.coerceIn(0, frames.lastIndex)]
+        val fx = ajustes()
+        val (w, h) = Effects.croppedSize(frame.width, frame.height, fx)
+        val layout = layoutCfg()
+        val title = titleCfg()
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                mostrarStatus("Renderizando a prévia com todas as edições...")
+                val out = Engine.applyLayout(
+                    ctx = applicationContext,
+                    input = file,
+                    srcW = w,
+                    srcH = h,
+                    durationMs = durationMs,
+                    cfg = layout,
+                    title = title,
+                    fx = fx,
+                    hasAudio = hasAudio,
+                    onProgress = { p -> runOnUiThread { setProgresso(p, "Renderizando prévia... ${p.toInt()}%") } },
+                    outputDir = previewDirectory,
+                )
+                startActivity(
+                    Intent(this@EditorActivity, PlayerActivity::class.java)
+                        .putExtra(PlayerActivity.EXTRA_FILE, out.file.absolutePath)
+                        .putExtra(PlayerActivity.EXTRA_TITLE, "Prévia da edição")
+                )
+            } catch (e: Exception) {
+                mostrarStatus("Não consegui gerar a prévia: ${e.message?.take(300)}")
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
 
     private fun gerar() {
         if (busy || frames.isEmpty()) return
@@ -640,6 +707,8 @@ class EditorActivity : AppCompatActivity() {
         busy = b
         btnGerar.isEnabled = !b
         btnSemLayout.isEnabled = !b
+        findViewById<MaterialButton>(R.id.btnAssistirOrigem).isEnabled = !b
+        findViewById<MaterialButton>(R.id.btnReproduzirOriginal).isEnabled = !b
         progress.visibility = if (b) View.VISIBLE else View.GONE
         if (b) {
             progress.isIndeterminate = true

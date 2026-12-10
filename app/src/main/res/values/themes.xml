@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.VerticalDL" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">#B8F35A</item>
-        <item name="colorOnPrimary">#11120D</item>
-        <item name="colorSecondary">#8FE1CA</item>
-        <item name="colorOnSecondary">#071B13</item>
-        <item name="colorTertiary">#D6FB95</item>
+        <item name="colorPrimary">#12C7D8</item>
+        <item name="colorOnPrimary">#061719</item>
+        <item name="colorSecondary">#8CEBF0</item>
+        <item name="colorOnSecondary">#062025</item>
+        <item name="colorTertiary">#B9F7FA</item>
         <item name="android:colorBackground">#0B0B0F</item>
         <item name="colorSurface">#15151C</item>
         <item name="android:statusBarColor">#0B0B0F</item>

@@ -228,9 +228,10 @@ object Engine {
         fx: Ajustes,
         hasAudio: Boolean,
         onProgress: (Float) -> Unit,
+        outputDir: File? = null,
     ): Output = withContext(Dispatchers.IO) {
         ensureReady(ctx)
-        val dir = input.parentFile!!
+        val dir = (outputDir ?: input.parentFile ?: error("Pasta do vídeo não encontrada.")).apply { mkdirs() }
         // duração real do resultado (corte + velocidade), para a barra de progresso
         val outMs = (fx.duracaoMs(durationMs) / fx.velocidade).toLong()
         val audioOut = hasAudio && !fx.semSom
