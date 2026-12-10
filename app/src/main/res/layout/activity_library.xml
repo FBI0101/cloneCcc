@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:colorBackground"
+    android:background="#0B0B0F"
     android:orientation="vertical"
     android:padding="20dp">
 
@@ -16,7 +16,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Minha biblioteca"
+            android:text="Seus clipes"
             android:textColor="#FFFFFF"
             android:textSize="25sp"
             android:textStyle="bold" />
@@ -34,8 +34,8 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:layout_marginBottom="16dp"
-        android:text="Seus clipes ficam salvos neste aparelho. Toque em Editar para abrir um no editor."
-        android:textColor="#9A9A9A"
+        android:text="Salvos neste aparelho. Assista ou abra um clipe no editor para continuar."
+        android:textColor="#A5A4AD"
         android:textSize="14sp" />
 
     <TextView
@@ -44,8 +44,8 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
         android:gravity="center"
-        android:text="Ainda não há clipes. Baixe um vídeo e escolha a duração dos segmentos."
-        android:textColor="#BDBDBD"
+        android:text="Sua biblioteca está vazia. Ao baixar um vídeo, escolha dividir em clipes para guardá-los aqui."
+        android:textColor="#C3C1CA"
         android:textSize="15sp"
         android:visibility="gone" />
 

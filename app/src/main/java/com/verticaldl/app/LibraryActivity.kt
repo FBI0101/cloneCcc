@@ -34,9 +34,9 @@ class LibraryActivity : AppCompatActivity() {
             val card = MaterialCardView(this).apply {
                 radius = dp(14).toFloat()
                 cardElevation = dp(1).toFloat()
-                setCardBackgroundColor(0xFF1A1A1A.toInt())
+                setCardBackgroundColor(0xFF17171D.toInt())
                 strokeWidth = dp(1)
-                strokeColor = 0x337FD1C3
+                strokeColor = 0xFF2D2D37.toInt()
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT,

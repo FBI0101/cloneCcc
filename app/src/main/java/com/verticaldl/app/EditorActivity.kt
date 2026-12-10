@@ -16,6 +16,7 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.PickVisualMediaRequest
@@ -94,6 +95,7 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var chkCaixa: MaterialCheckBox
     private lateinit var progress: LinearProgressIndicator
     private lateinit var txtStatus: TextView
+    private lateinit var scrollOptions: ScrollView
     private lateinit var btnGerar: MaterialButton
     private lateinit var btnSemLayout: MaterialButton
     private lateinit var btnCompartilhar: MaterialButton
@@ -150,6 +152,7 @@ class EditorActivity : AppCompatActivity() {
         boxTitulo.visibility = if (swTitulo.isChecked) View.VISIBLE else View.GONE
 
         configurarEventos()
+        configurarAtalhosFerramentas()
         selecionarFundo(Fundo.COR)
 
         lifecycleScope.launch {
@@ -196,6 +199,7 @@ class EditorActivity : AppCompatActivity() {
         chkCaixa = findViewById(R.id.chkCaixa)
         progress = findViewById(R.id.progress)
         txtStatus = findViewById(R.id.txtStatus)
+        scrollOptions = findViewById(R.id.scrollOptions)
         btnGerar = findViewById(R.id.btnGerar)
         btnSemLayout = findViewById(R.id.btnSemLayout)
         btnCompartilhar = findViewById(R.id.btnCompartilhar)
@@ -409,6 +413,25 @@ class EditorActivity : AppCompatActivity() {
             startActivity(Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_FILE, file.absolutePath)
                 .putExtra(PlayerActivity.EXTRA_TITLE, "Vídeo original"))
+        }
+    }
+
+    private fun configurarAtalhosFerramentas() {
+        val atalhos = listOf(
+            R.id.toolCut to R.id.sectionCut,
+            R.id.toolBackground to R.id.sectionBackground,
+            R.id.toolFilters to R.id.sectionFilters,
+            R.id.toolAdjust to R.id.sectionAdjustments,
+            R.id.toolSpeed to R.id.sectionSpeed,
+            R.id.toolText to R.id.swTitulo,
+        )
+        atalhos.forEach { (buttonId, sectionId) ->
+            findViewById<MaterialButton>(buttonId).setOnClickListener {
+                val target = findViewById<View>(sectionId)
+                val parent = target.parent as? View
+                val y = target.top + (parent?.top ?: 0)
+                scrollOptions.smoothScrollTo(0, (y - dp(12)).coerceAtLeast(0))
+            }
         }
     }
 

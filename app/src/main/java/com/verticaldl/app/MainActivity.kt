@@ -2,19 +2,27 @@ package com.verticaldl.app
 
 import android.content.ClipboardManager
 import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import android.os.Bundle
 import android.view.View
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.RadioGroup
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /** Tela inicial: recebe links, escolhe o tamanho dos clipes e abre a biblioteca. */
 class MainActivity : AppCompatActivity() {
@@ -28,10 +36,15 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnBaixar: MaterialButton
     private lateinit var btnColar: MaterialButton
     private lateinit var btnBiblioteca: MaterialButton
+    private lateinit var btnNovoProjeto: MaterialButton
     private lateinit var progress: LinearProgressIndicator
     private lateinit var txtStatus: TextView
 
     private var busy = false
+
+    private val escolherVideo = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        uri?.let(::importarVideo)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,6 +59,7 @@ class MainActivity : AppCompatActivity() {
         btnBaixar = findViewById(R.id.btnBaixar)
         btnColar = findViewById(R.id.btnColar)
         btnBiblioteca = findViewById(R.id.btnBiblioteca)
+        btnNovoProjeto = findViewById(R.id.btnNovoProjeto)
         progress = findViewById(R.id.progress)
         txtStatus = findViewById(R.id.txtStatus)
         txtStatus.setTextIsSelectable(true)
@@ -76,6 +90,11 @@ class MainActivity : AppCompatActivity() {
         rgModo.check(R.id.rbModoOriginal)
         btnBaixar.setOnClickListener { iniciar() }
         btnBiblioteca.setOnClickListener { abrirBiblioteca() }
+        btnNovoProjeto.setOnClickListener { escolherVideo.launch("video/*") }
+        findViewById<MaterialButton>(R.id.navInicio).setOnClickListener {
+            findViewById<ScrollView>(R.id.homeScroll).smoothScrollTo(0, 0)
+        }
+        findViewById<MaterialButton>(R.id.navBiblioteca).setOnClickListener { abrirBiblioteca() }
 
         if (savedInstanceState == null) Engine.cleanCache(applicationContext)
         atualizarBotaoBiblioteca()
@@ -164,14 +183,48 @@ class MainActivity : AppCompatActivity() {
         startActivity(Intent(this, LibraryActivity::class.java))
     }
 
+    private fun importarVideo(uri: Uri) {
+        if (busy) return
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                status("Importando vídeo...")
+                val title = nomeDoVideo(uri)
+                val file = withContext(Dispatchers.IO) {
+                    val ext = MimeTypeMap.getSingleton()
+                        .getExtensionFromMimeType(contentResolver.getType(uri)) ?: "mp4"
+                    val folder = File(filesDir, "VerticalDL/imported").apply { mkdirs() }
+                    val destination = File(folder, "project_${System.currentTimeMillis()}.$ext")
+                    val input = contentResolver.openInputStream(uri) ?: error("Não consegui abrir este vídeo.")
+                    input.use { source -> destination.outputStream().use { source.copyTo(it) } }
+                    destination
+                }
+                startActivity(Intent(this@MainActivity, EditorActivity::class.java)
+                    .putExtra(EditorActivity.EXTRA_FILE, file.absolutePath)
+                    .putExtra(EditorActivity.EXTRA_TITLE, title))
+            } catch (e: Exception) {
+                status("Não consegui importar o vídeo: ${e.message}")
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun nomeDoVideo(uri: Uri): String = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0)?.substringBeforeLast('.') else null
+        }
+    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Novo projeto"
+
     private fun atualizarBotaoBiblioteca() {
-        btnBiblioteca.text = "Minha biblioteca (${ClipLibrary.list(applicationContext).size})"
+        btnBiblioteca.text = "Biblioteca (${ClipLibrary.list(applicationContext).size})"
     }
 
     private fun setBusy(b: Boolean) {
         busy = b
         btnBaixar.isEnabled = !b
         btnColar.isEnabled = !b
+        btnNovoProjeto.isEnabled = !b
         progress.visibility = if (b) View.VISIBLE else View.INVISIBLE
         if (b) progress.isIndeterminate = true
     }
