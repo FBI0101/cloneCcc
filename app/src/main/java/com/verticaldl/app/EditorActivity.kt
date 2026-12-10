@@ -668,7 +668,8 @@ class EditorActivity : AppCompatActivity() {
             try {
                 val out = Engine.applyLayout(
                     applicationContext, file, w, h, durationMs, layoutCfg(), titleCfg(), fx, hasAudio,
-                ) { p -> runOnUiThread { setProgresso(p, "Gerando vídeo... ${p.toInt()}%") } }
+                    onProgress = { p -> runOnUiThread { setProgresso(p, "Gerando vídeo... ${p.toInt()}%") } },
+                )
                 val uri = withContext(Dispatchers.IO) { Engine.saveToGallery(applicationContext, out.file) }
                 concluido(uri, Engine.mimeOf(out.file), out.note)
             } catch (e: Exception) {
