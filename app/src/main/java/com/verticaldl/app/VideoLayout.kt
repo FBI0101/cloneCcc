@@ -112,7 +112,9 @@ object VideoLayout {
         val outFmt = if (alpha) "yuva420p" else "yuv420p"
         val scaledTitleY = titleY?.let { (it.toFloat() * outH / OUT_H).toInt().coerceAtLeast(0) }
         val composedVideo = if (titleInput != null && titleY != null) {
-            parts += "[$titleInput:v]scale=$outW:$outH[title]"
+            // O PNG já tem largura de quadro e altura somente do texto. Preserve
+            // a proporção; esticar até outH fazia o título ocupar toda a tela.
+            parts += "[$titleInput:v]scale=$outW:-1[title]"
             "[base][title]overlay=0:${scaledTitleY ?: titleY}$ovFmt,format=$outFmt"
         } else {
             "[base]format=$outFmt"

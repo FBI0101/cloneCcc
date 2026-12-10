@@ -285,7 +285,9 @@ object Engine {
             // se o ffmpeg embutido não tiver x264, usa mpeg4 (sempre disponível)
             listOf("-c:v", "mpeg4", "-q:v", "7") + aac,
         ) else listOf(
-            listOf("-c:v", "libx264", "-preset", "veryfast", "-crf", "23") + aac,
+            // Preset ultrafast reduz o tempo de codificação sem reduzir resolução
+            // nem alterar o CRF de qualidade; o arquivo pode ficar maior.
+            listOf("-c:v", "libx264", "-preset", "ultrafast", "-crf", "23") + aac,
             listOf("-c:v", "mpeg4", "-q:v", "3") + aac,
         )
 
