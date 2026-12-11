@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:colorBackground"
+    android:background="#0B0B0F"
     android:orientation="vertical"
     android:padding="20dp">
 
@@ -11,16 +12,14 @@
         android:layout_height="wrap_content"
         android:gravity="center_vertical"
         android:orientation="horizontal">
-
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Minha biblioteca"
+            android:text="Meus vídeos"
             android:textColor="#FFFFFF"
             android:textSize="25sp"
             android:textStyle="bold" />
-
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnVoltar"
             style="@style/Widget.Material3.Button.OutlinedButton"
@@ -32,20 +31,30 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:layout_marginBottom="16dp"
-        android:text="Seus clipes ficam salvos neste aparelho. Toque em Editar para abrir um no editor."
-        android:textColor="#9A9A9A"
+        android:layout_marginTop="6dp"
+        android:text="Seus vídeos ficam guardados neste aparelho."
+        android:textColor="#A5A4AD"
         android:textSize="14sp" />
+
+    <com.google.android.material.tabs.TabLayout
+        android:id="@+id/videoTabs"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:background="#0B0B0F"
+        app:tabIndicatorColor="#12C7D8"
+        app:tabMode="fixed"
+        app:tabSelectedTextColor="#FFFFFF"
+        app:tabTextColor="#A5A4AD" />
 
     <TextView
         android:id="@+id/txtVazio"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="24dp"
+        android:layout_marginTop="30dp"
         android:gravity="center"
-        android:text="Ainda não há clipes. Baixe um vídeo e escolha a duração dos segmentos."
-        android:textColor="#BDBDBD"
+        android:text="Ainda não há vídeos nesta aba."
+        android:textColor="#C3C1CA"
         android:textSize="15sp"
         android:visibility="gone" />
 
@@ -53,11 +62,11 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1">
-
         <LinearLayout
-            android:id="@+id/clipList"
+            android:id="@+id/videoList"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:orientation="vertical"
+            android:paddingTop="12dp" />
     </ScrollView>
 </LinearLayout>

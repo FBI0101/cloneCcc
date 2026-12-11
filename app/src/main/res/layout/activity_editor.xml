@@ -1,565 +1,331 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Prévia fixa em cima, opções numa rolagem embaixo, botões fixos no rodapé -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#0E0E0E"
+    android:background="#101013"
     android:orientation="vertical">
 
-    <!-- ===== PRÉVIA FIXA ===== -->
-    <FrameLayout
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:background="#17171D"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="12dp">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFecharEditor"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:contentDescription="Voltar"
+            android:minWidth="48dp"
+            android:text="‹"
+            android:textSize="28sp" />
+
+        <TextView
+            android:id="@+id/txtProjectTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:paddingStart="6dp"
+            android:text="Editor simples"
+            android:textColor="#F5F4F7"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnExportar"
+            android:layout_width="wrap_content"
+            android:layout_height="42dp"
+            android:backgroundTint="#12C7D8"
+            android:text="Exportar"
+            android:textColor="#071719"
+            android:textStyle="bold"
+            app:cornerRadius="12dp" />
+    </LinearLayout>
+
+    <ImageView
+        android:id="@+id/preview"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
         android:background="#000000"
-        android:paddingTop="8dp"
-        android:paddingBottom="6dp">
+        android:contentDescription="Prévia estática do vídeo editado"
+        android:scaleType="fitCenter" />
 
-        <ImageView
-            android:id="@+id/preview"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:scaleType="fitCenter" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAssistirOrigem"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="wrap_content"
-            android:layout_height="48dp"
-            android:layout_gravity="top|end"
-            android:layout_margin="12dp"
-            android:text="Reproduzir vídeo" />
-    </FrameLayout>
-
-    <!-- Escolher qual momento aparece na prévia -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:background="#000000"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingBottom="6dp">
-
-        <ImageView
-            android:id="@+id/frame0"
-            android:layout_width="72dp"
-            android:layout_height="match_parent"
-            android:padding="2dp"
-            android:scaleType="centerCrop" />
-
-        <ImageView
-            android:id="@+id/frame1"
-            android:layout_width="72dp"
-            android:layout_height="match_parent"
-            android:layout_marginStart="6dp"
-            android:layout_marginEnd="6dp"
-            android:padding="2dp"
-            android:scaleType="centerCrop" />
-
-        <ImageView
-            android:id="@+id/frame2"
-            android:layout_width="72dp"
-            android:layout_height="match_parent"
-            android:padding="2dp"
-            android:scaleType="centerCrop" />
-    </LinearLayout>
-
-    <!-- ===== OPÇÕES (ROLAGEM) ===== -->
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1.1"
-        android:background="#1A1A1A"
-        android:fadeScrollbars="false">
+        android:layout_weight="1.35"
+        android:background="#17171D"
+        android:fillViewport="false"
+        android:scrollbars="none">
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
-
-            <!-- ===== CORTAR ===== -->
-            <TextView
-                style="@style/Secao"
-                android:text="✂️ Cortar" />
+            android:paddingStart="18dp"
+            android:paddingTop="14dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="20dp">
 
             <TextView
-                android:id="@+id/txtTrecho"
-                style="@style/Rotulo"
-                android:layout_marginTop="4dp"
-                android:text="Trecho: vídeo inteiro" />
-
-            <com.google.android.material.slider.RangeSlider
-                android:id="@+id/sldTrecho"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:valueFrom="0"
-                android:valueTo="1"
-                app:values="@array/trecho_inicial" />
+                android:text="Formato de saída"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
-            <LinearLayout
+            <Spinner
+                android:id="@+id/spinnerFormato"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnRecortar"
-                    style="@style/Widget.Material3.Button.TonalButton"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="8dp"
-                    android:layout_weight="1"
-                    android:text="Recortar quadro" />
-
-                <com.google.android.material.materialswitch.MaterialSwitch
-                    android:id="@+id/swEspelhar"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Espelhar" />
-            </LinearLayout>
-
-            <View style="@style/Divisor" />
+                android:layout_height="48dp"
+                android:layout_marginTop="3dp"
+                android:backgroundTint="#12C7D8" />
 
             <TextView
-                style="@style/Secao"
-                android:text="Fundo das laterais" />
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipsFundo"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                app:selectionRequired="true"
-                app:singleSelection="true">
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipCor"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="Cor" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipDesfocado"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Desfocado" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipImagem"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Foto" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/chipTransparente"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="Transparente" />
-            </com.google.android.material.chip.ChipGroup>
-
-            <!-- Paleta -->
-            <HorizontalScrollView
-                android:id="@+id/rowCores"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:scrollbars="none">
-
-                <LinearLayout
-                    android:id="@+id/paleta"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingTop="4dp"
-                    android:paddingBottom="4dp" />
-            </HorizontalScrollView>
-
-            <!-- Foto -->
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnFoto"
-                style="@style/Widget.Material3.Button.TonalButton"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Escolher foto da galeria"
-                android:visibility="gone" />
-
-            <!-- Transparente -->
-            <TextView
-                android:id="@+id/txtTransparente"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:text="Sai em WebM com fundo transparente, para usar em editores (CapCut, etc). As redes sociais não mantêm a transparência."
-                android:textColor="#9A9A9A"
-                android:textSize="13sp"
-                android:visibility="gone" />
-
-            <TextView
-                style="@style/Rotulo"
-                android:text="Zoom (esquerda: vídeo inteiro • direita: preencher)" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sldZoom"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:value="0"
-                android:valueFrom="0"
-                android:valueTo="100" />
-
-            <TextView
-                style="@style/Rotulo"
-                android:text="Posição horizontal" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sldX"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:value="50"
-                android:valueFrom="0"
-                android:valueTo="100" />
-
-            <TextView
-                style="@style/Rotulo"
-                android:text="Posição vertical (esquerda: topo • direita: base)" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sldY"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:value="50"
-                android:valueFrom="0"
-                android:valueTo="100" />
-
-            <!-- ===== FILTROS ===== -->
-            <View style="@style/Divisor" />
-
-            <TextView
-                style="@style/Secao"
-                android:text="🎨 Filtros" />
-
-            <HorizontalScrollView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:scrollbars="none">
-
-                <com.google.android.material.chip.ChipGroup
-                    android:id="@+id/chipsFiltro"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    app:selectionRequired="true"
-                    app:singleLine="true"
-                    app:singleSelection="true" />
-            </HorizontalScrollView>
-
-            <!-- ===== AJUSTES ===== -->
-            <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:text="Recorte do vídeo"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
-                <TextView
-                    style="@style/Secao"
-                    android:layout_width="0dp"
-                    android:layout_weight="1"
-                    android:text="☀️ Ajustes" />
+            <Spinner
+                android:id="@+id/spinnerRecorte"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="3dp"
+                android:backgroundTint="#12C7D8" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRecorteLivre"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:text="Ajustar recorte livre"
+                android:textColor="#80EAF2" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btnResetAjustes"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Texto (opcional)"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <com.google.android.material.textfield.TextInputLayout
+                style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:hint="Digite o texto para colocar no vídeo">
+
+                <com.google.android.material.textfield.TextInputEditText
+                    android:id="@+id/edtTexto"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Restaurar" />
-            </LinearLayout>
-
+                    android:inputType="textCapSentences|textMultiLine"
+                    android:maxLines="3"
+                    android:textColor="#FFFFFF" />
+            </com.google.android.material.textfield.TextInputLayout>
             <TextView
-                style="@style/Rotulo"
-                android:layout_marginTop="0dp"
-                android:text="Brilho" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sldBrilho"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:value="0"
-                android:valueFrom="-100"
-                android:valueTo="100" />
+                android:layout_marginTop="4dp"
+                android:text="Arraste o texto diretamente na prévia para mudar a posição."
+                android:textColor="#B6B5BE"
+                android:textSize="12sp" />
 
             <TextView
-                style="@style/Rotulo"
-                android:text="Contraste" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sldContraste"
+                android:id="@+id/txtTamanhoTexto"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:value="0"
-                android:valueFrom="-100"
-                android:valueTo="100" />
-
-            <TextView
-                style="@style/Rotulo"
-                android:text="Saturação" />
+                android:layout_marginTop="6dp"
+                android:text="Tamanho do texto"
+                android:textColor="#B6B5BE"
+                android:textSize="12sp" />
 
             <com.google.android.material.slider.Slider
-                android:id="@+id/sldSaturacao"
+                android:id="@+id/sldTamanhoTexto"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:value="0"
-                android:valueFrom="-100"
-                android:valueTo="100" />
+                android:layout_height="42dp"
+                android:value="64"
+                android:valueFrom="32"
+                android:valueTo="130" />
 
             <TextView
-                style="@style/Rotulo"
-                android:text="Nitidez" />
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Cor do texto"
+                android:textColor="#B6B5BE"
+                android:textSize="12sp" />
+
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="50dp"
+                android:scrollbars="none">
+                <LinearLayout
+                    android:id="@+id/paletaTexto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <TextView
+                android:id="@+id/txtNitidez"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Nitidez: 0%"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
             <com.google.android.material.slider.Slider
                 android:id="@+id/sldNitidez"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
+                android:layout_height="42dp"
                 android:value="0"
                 android:valueFrom="0"
                 android:valueTo="100" />
 
-            <!-- ===== VELOCIDADE E ÁUDIO ===== -->
-            <View style="@style/Divisor" />
-
             <TextView
-                style="@style/Secao"
-                android:text="⏩ Velocidade e áudio" />
-
-            <com.google.android.material.chip.ChipGroup
-                android:id="@+id/chipsVelocidade"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                app:selectionRequired="true"
-                app:singleSelection="true">
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/vel05"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0.5×" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/vel075"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="0.75×" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/vel1"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:checked="true"
-                    android:text="1×" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/vel125"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="1.25×" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/vel15"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="1.5×" />
-
-                <com.google.android.material.chip.Chip
-                    android:id="@+id/vel2"
-                    style="@style/Widget.Material3.Chip.Filter"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="2×" />
-            </com.google.android.material.chip.ChipGroup>
-
-            <TextView
-                android:id="@+id/txtVolume"
-                style="@style/Rotulo"
-                android:text="Volume: 100%" />
-
-            <com.google.android.material.slider.Slider
-                android:id="@+id/sldVolume"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:stepSize="5"
-                android:value="100"
-                android:valueFrom="0"
-                android:valueTo="200" />
-
-            <!-- ===== TÍTULO ===== -->
-            <View style="@style/Divisor" />
-
-            <com.google.android.material.materialswitch.MaterialSwitch
-                android:id="@+id/swTitulo"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:checked="true"
-                android:text="Título no vídeo"
-                android:textSize="16sp"
+                android:layout_marginTop="10dp"
+                android:text="Filtros e ajustes"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
-            <LinearLayout
-                android:id="@+id/boxTitulo"
+            <Spinner
+                android:id="@+id/spinnerFiltro"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:backgroundTint="#12C7D8" />
+
+            <TextView android:id="@+id/txtBrilho" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Brilho: 0" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldBrilho" android:layout_width="match_parent" android:layout_height="40dp" android:value="0" android:valueFrom="-25" android:valueTo="25" />
+            <TextView android:id="@+id/txtSaturacao" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Saturação: 100%" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldSaturacao" android:layout_width="match_parent" android:layout_height="40dp" android:value="100" android:valueFrom="0" android:valueTo="200" />
+            <TextView android:id="@+id/txtContraste" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Contraste: 100%" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldContraste" android:layout_width="match_parent" android:layout_height="40dp" android:value="100" android:valueFrom="50" android:valueTo="150" />
+
+            <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:orientation="vertical">
+                android:layout_marginTop="10dp"
+                android:text="Resolução de exportação"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <Spinner android:id="@+id/spinnerResolucao" android:layout_width="match_parent" android:layout_height="48dp" android:backgroundTint="#12C7D8" />
+            <TextView android:id="@+id/txtNotaResolucao" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="A resolução rápida reduz o tempo de exportação." android:textColor="#B6B5BE" android:textSize="12sp" />
 
-                <com.google.android.material.textfield.TextInputLayout
-                    style="@style/Widget.Material3.TextInputLayout.OutlinedBox.Dense"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="4dp"
-                    android:hint="Texto do título">
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Fundo"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
 
-                    <com.google.android.material.textfield.TextInputEditText
-                        android:id="@+id/edtTitulo"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:inputType="textMultiLine|textCapSentences"
-                        android:maxLines="4" />
-                </com.google.android.material.textfield.TextInputLayout>
+            <RadioGroup
+                android:id="@+id/rgTipoFundo"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
 
-                <TextView
-                    style="@style/Rotulo"
-                    android:text="Tamanho do texto" />
-
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/sldTamanho"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:value="64"
-                    android:valueFrom="32"
-                    android:valueTo="130" />
-
-                <TextView
-                    style="@style/Rotulo"
-                    android:text="Posição do título (esquerda: topo • direita: base)" />
-
-                <com.google.android.material.slider.Slider
-                    android:id="@+id/sldTituloY"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:value="6"
-                    android:valueFrom="0"
-                    android:valueTo="100" />
-
-                <TextView
-                    style="@style/Rotulo"
-                    android:text="Cor do texto" />
-
-                <RadioGroup
-                    android:id="@+id/grpCor"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:orientation="horizontal">
-
-                    <RadioButton
-                        android:id="@+id/rbCorBranco"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:checked="true"
-                        android:text="Branco" />
-
-                    <RadioButton
-                        android:id="@+id/rbCorPreto"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Preto" />
-
-                    <RadioButton
-                        android:id="@+id/rbCorAmarelo"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Amarelo" />
-                </RadioGroup>
-
-                <com.google.android.material.checkbox.MaterialCheckBox
-                    android:id="@+id/chkCaixa"
+                <RadioButton
+                    android:id="@+id/rbFundoCor"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Caixa atrás do texto" />
-            </LinearLayout>
+                    android:buttonTint="#12C7D8"
+                    android:checked="true"
+                    android:text="Cor"
+                    android:textColor="#F5F4F7" />
+
+                <RadioButton
+                    android:id="@+id/rbFundoDesfocado"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:buttonTint="#12C7D8"
+                    android:text="Desfocado"
+                    android:textColor="#F5F4F7" />
+
+                <RadioButton
+                    android:id="@+id/rbFundoFoto"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="18dp"
+                    android:buttonTint="#12C7D8"
+                    android:text="Foto"
+                    android:textColor="#F5F4F7" />
+            </RadioGroup>
+
+            <HorizontalScrollView
+                android:id="@+id/scrollCores"
+                android:layout_width="match_parent"
+                android:layout_height="52dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/paletaCores"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnEscolherFoto"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="match_parent"
+                android:layout_height="46dp"
+                android:layout_marginTop="4dp"
+                android:text="Escolher foto do fundo"
+                android:textColor="#80EAF2"
+                android:visibility="gone"
+                app:strokeColor="#437E83" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTelegramEditor"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:text="Acompanhe o Vertical DL no Telegram"
+                android:textColor="#80EAF2" />
+
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/progressExport"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:max="100"
+                android:visibility="gone"
+                app:indicatorColor="#12C7D8"
+                app:trackCornerRadius="4dp" />
+
+            <TextView
+                android:id="@+id/txtStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:textColor="#B6B5BE"
+                android:textSize="12sp" />
         </LinearLayout>
     </ScrollView>
-
-    <!-- ===== RODAPÉ FIXO ===== -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="#141414"
-        android:orientation="vertical"
-        android:paddingStart="16dp"
-        android:paddingTop="8dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="12dp">
-
-        <com.google.android.material.progressindicator.LinearProgressIndicator
-            android:id="@+id/progress"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:max="100"
-            android:visibility="gone"
-            app:trackCornerRadius="4dp" />
-
-        <TextView
-            android:id="@+id/txtStatus"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textColor="#BDBDBD"
-            android:textSize="13sp"
-            android:visibility="gone" />
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:orientation="horizontal">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnSemLayout"
-                style="@style/Widget.Material3.Button.OutlinedButton"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_marginEnd="8dp"
-                android:layout_weight="1"
-                android:text="Sem layout" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnGerar"
-                android:layout_width="0dp"
-                android:layout_height="52dp"
-                android:layout_weight="1.4"
-                android:backgroundTint="#F08A24"
-                android:text="Gerar"
-                android:textColor="#FFFFFF" />
-        </LinearLayout>
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnCompartilhar"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="6dp"
-            android:text="Compartilhar"
-            android:visibility="gone" />
-    </LinearLayout>
 </LinearLayout>

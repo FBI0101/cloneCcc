@@ -16,9 +16,30 @@ import kotlin.math.roundToInt
 
 enum class Fundo { COR, DESFOCADO, IMAGEM, TRANSPARENTE }
 
+enum class OutputResolution(val label: String, val scale: Float, val note: String) {
+    RAPIDA_720("Rápida · 720p", 2f / 3f, "Mais rápida e leve"),
+    PADRAO_1080("Padrão · 1080p", 1f, "Equilíbrio entre qualidade e tempo"),
+    UHD_4K("4K · upscale", 2f, "Aumenta a resolução; não recupera detalhes ausentes"),
+    UHD_8K("8K · upscale", 4f, "Aumenta muito o tempo e o arquivo; não recupera detalhes ausentes");
+}
+
+enum class OutputFormat(val label: String, val width: Int, val height: Int) {
+    VERTICAL_9_16("9:16 · vertical", 1080, 1920),
+    HORIZONTAL_16_9("16:9 · horizontal", 1920, 1080),
+    SQUARE_1_1("1:1 · quadrado", 1080, 1080),
+    PORTRAIT_3_4("3:4 · retrato", 1080, 1440),
+    LANDSCAPE_4_3("4:3 · paisagem", 1440, 1080);
+
+    fun previewSize(maxEdge: Int = 640): Pair<Int, Int> {
+        val scale = maxEdge.toFloat() / max(width, height)
+        val w = (width * scale).roundToInt().let { it - it % 2 }.coerceAtLeast(2)
+        val h = (height * scale).roundToInt().let { it - it % 2 }.coerceAtLeast(2)
+        return w to h
+    }
+}
+
 /**
- * zoom, posX e posY vão de 0f a 1f.
- * cor = usada quando fundo == COR. imagem = foto já recortada em 1080x1920 (fundo == IMAGEM).
+ * A foto do fundo é pré-cortada no formato escolhido. O vídeo é ajustado para a mesma saída.
  */
 data class LayoutConfig(
     val fundo: Fundo = Fundo.COR,
@@ -27,6 +48,8 @@ data class LayoutConfig(
     val zoom: Float = 0f,
     val posX: Float = 0.5f,
     val posY: Float = 0.5f,
+    val formato: OutputFormat = OutputFormat.VERTICAL_9_16,
+    val resolution: OutputResolution = OutputResolution.PADRAO_1080,
 )
 
 /**
@@ -67,28 +90,43 @@ object VideoLayout {
         titleY: Int? = null,
         fx: Ajustes = Ajustes(),
         hasAudio: Boolean = false,
+        totalDurationMs: Long? = null,
+        outW: Int = OUT_W,
+        outH: Int = OUT_H,
+        videoInput: String = "[0:v]",
+        audioInput: String = "[0:a]",
+        sourceAlreadyFiltered: Boolean = false,
+        lowResolutionPreview: Boolean = false,
     ): String {
         // srcW/srcH = tamanho já recortado
-        val p = place(srcW, srcH, cfg)
-        val size = "${OUT_W}x$OUT_H"
+        val p = place(srcW, srcH, cfg, outW, outH)
+        val size = "${outW}x$outH"
         val parts = mutableListOf<String>()
+        val workingW = if (lowResolutionPreview) outW * 2 else null
+        val workingH = if (lowResolutionPreview) outH * 2 else null
 
         // Efeitos no vídeo original (recorte, espelho, filtros, nitidez, velocidade)
-        parts += "[0:v]${Effects.videoChain(fx)}[src]"
-        if (hasAudio) Effects.audioChain(fx)?.let { parts += "[0:a]$it[a]" }
+        val videoChain = if (sourceAlreadyFiltered) "null" else Effects.videoChain(fx, workingW, workingH)
+        parts += "$videoInput$videoChain[src]"
+        if (hasAudio) {
+            val audioChain = if (sourceAlreadyFiltered) "anull" else Effects.audioChain(fx, totalDurationMs)
+            audioChain?.let { parts += "$audioInput$it[a]" }
+        }
 
         val fgSrc: String
         if (cfg.fundo == Fundo.DESFOCADO) {
             parts += "[src]split=2[v0][v1]"
             // desfoca numa versão pequena (rápido) e depois amplia
-            parts += "[v0]scale=270:480:force_original_aspect_ratio=increase,crop=270:480," +
-                "boxblur=10:2,scale=$OUT_W:$OUT_H,setsar=1[bg]"
+            val blurW = max(2, outW / 4)
+            val blurH = max(2, outH / 4)
+            parts += "[v0]scale=$blurW:$blurH:force_original_aspect_ratio=increase,crop=$blurW:$blurH," +
+                "boxblur=10:2,scale=$outW:$outH,setsar=1[bg]"
             fgSrc = "[v1]"
         } else {
             fgSrc = "[src]"
             parts += when {
                 cfg.fundo == Fundo.IMAGEM && bgInput != null ->
-                    "[$bgInput:v]scale=$OUT_W:$OUT_H,setsar=1,fps=30,format=yuv420p[bg]"
+                    "[$bgInput:v]scale=$outW:$outH,setsar=1,fps=30,format=yuv420p[bg]"
                 cfg.fundo == Fundo.TRANSPARENTE ->
                     "color=c=black@0.0:s=$size:r=30,format=yuva420p[bg]"
                 else ->
@@ -102,22 +140,30 @@ object VideoLayout {
         parts += "[bg][fg]overlay=${p.x}:${p.y}:shortest=1$ovFmt[base]"
 
         val outFmt = if (alpha) "yuva420p" else "yuv420p"
-        parts += if (titleInput != null && titleY != null) {
-            "[base][$titleInput:v]overlay=0:$titleY$ovFmt,format=$outFmt[v]"
+        val scaledTitleY = titleY?.let { (it.toFloat() * outH / OUT_H).toInt().coerceAtLeast(0) }
+        val composedVideo = if (titleInput != null && titleY != null) {
+            // O PNG já tem largura de quadro e altura somente do texto. Preserve
+            // a proporção; esticar até outH fazia o título ocupar toda a tela.
+            parts += "[$titleInput:v]scale=$outW:-1[title]"
+            "[base][title]overlay=0:${scaledTitleY ?: titleY}$ovFmt,format=$outFmt"
         } else {
-            "[base]format=$outFmt[v]"
+            "[base]format=$outFmt"
         }
+        val transition = Effects.videoTransitionChain(fx, totalDurationMs)
+        parts += if (transition.isBlank()) "$composedVideo[v]" else "$composedVideo,$transition[v]"
         return parts.joinToString(";")
     }
 
-    /** Gera a prévia 9:16 a partir de um frame. */
+    /** Compõe a prévia estática no formato de saída escolhido. */
     fun preview(
         frame: Bitmap,
         cfg: LayoutConfig,
         title: Bitmap? = null,
         titlePosY: Float = 0f,
-        pw: Int = 360,
-        ph: Int = 640,
+        pw: Int = cfg.formato.previewSize().first,
+        ph: Int = cfg.formato.previewSize().second,
+        outW: Int = cfg.formato.width,
+        outH: Int = cfg.formato.height,
     ): Bitmap {
         val out = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
@@ -144,8 +190,8 @@ object VideoLayout {
         c.drawBitmap(frame, null, RectF(p.x.toFloat(), p.y.toFloat(), (p.x + p.w).toFloat(), (p.y + p.h).toFloat()), paint)
 
         if (title != null) {
-            val s = pw.toFloat() / OUT_W
-            val ty = TitleRenderer.y(title.height, titlePosY) * s
+            val s = pw.toFloat() / outW
+            val ty = TitleRenderer.y(title.height, titlePosY, outH) * s
             c.drawBitmap(title, null, RectF(0f, ty, pw.toFloat(), ty + title.height * s), paint)
         }
         return out
