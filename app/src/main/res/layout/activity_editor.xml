@@ -52,7 +52,6 @@
 
     <!-- ===== PRÉVIA FIXA ===== -->
     <FrameLayout
-        android:id="@+id/previewContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1.25"
@@ -65,61 +64,7 @@
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:scaleType="fitCenter" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnPreviewToggle"
-            style="@style/Widget.Material3.Button"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
-            android:layout_gravity="center"
-            android:backgroundTint="#B3000000"
-            android:contentDescription="Reproduzir prévia editada"
-            android:minWidth="56dp"
-            android:minHeight="56dp"
-            android:padding="0dp"
-            android:text="▶"
-            android:textColor="#FFFFFF"
-            android:textSize="22sp"
-            app:cornerRadius="28dp" />
-
     </FrameLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:background="#111116"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp">
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnAssistirOrigem"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:text="▶  Ver edição"
-            android:textColor="#20C9D8"
-            android:textSize="13sp" />
-
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:gravity="end|center_vertical"
-            android:text="Efeitos incluídos"
-            android:textColor="#85848D"
-            android:textSize="11sp" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnReproduzirOriginal"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="40dp"
-            android:text="Original"
-            android:textColor="#A5A4AD"
-            android:textSize="12sp" />
-    </LinearLayout>
 
     <!-- Timeline tocável: toque/arraste para posicionar o cursor no clipe. -->
     <com.verticaldl.app.TimelineStripView
