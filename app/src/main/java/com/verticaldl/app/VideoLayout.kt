@@ -16,9 +16,23 @@ import kotlin.math.roundToInt
 
 enum class Fundo { COR, DESFOCADO, IMAGEM, TRANSPARENTE }
 
+enum class OutputFormat(val label: String, val width: Int, val height: Int) {
+    VERTICAL_9_16("9:16 · vertical", 1080, 1920),
+    HORIZONTAL_16_9("16:9 · horizontal", 1920, 1080),
+    SQUARE_1_1("1:1 · quadrado", 1080, 1080),
+    PORTRAIT_3_4("3:4 · retrato", 1080, 1440),
+    LANDSCAPE_4_3("4:3 · paisagem", 1440, 1080);
+
+    fun previewSize(maxEdge: Int = 640): Pair<Int, Int> {
+        val scale = maxEdge.toFloat() / max(width, height)
+        val w = (width * scale).roundToInt().let { it - it % 2 }.coerceAtLeast(2)
+        val h = (height * scale).roundToInt().let { it - it % 2 }.coerceAtLeast(2)
+        return w to h
+    }
+}
+
 /**
- * zoom, posX e posY vão de 0f a 1f.
- * cor = usada quando fundo == COR. imagem = foto já recortada em 1080x1920 (fundo == IMAGEM).
+ * A foto do fundo é pré-cortada no formato escolhido. O vídeo é ajustado para a mesma saída.
  */
 data class LayoutConfig(
     val fundo: Fundo = Fundo.COR,
@@ -27,6 +41,7 @@ data class LayoutConfig(
     val zoom: Float = 0f,
     val posX: Float = 0.5f,
     val posY: Float = 0.5f,
+    val formato: OutputFormat = OutputFormat.VERTICAL_9_16,
 )
 
 /**
@@ -131,14 +146,16 @@ object VideoLayout {
         return parts.joinToString(";")
     }
 
-    /** Gera a prévia 9:16 a partir de um frame. */
+    /** Compõe a prévia estática no formato de saída escolhido. */
     fun preview(
         frame: Bitmap,
         cfg: LayoutConfig,
         title: Bitmap? = null,
         titlePosY: Float = 0f,
-        pw: Int = 360,
-        ph: Int = 640,
+        pw: Int = cfg.formato.previewSize().first,
+        ph: Int = cfg.formato.previewSize().second,
+        outW: Int = cfg.formato.width,
+        outH: Int = cfg.formato.height,
     ): Bitmap {
         val out = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
@@ -165,8 +182,8 @@ object VideoLayout {
         c.drawBitmap(frame, null, RectF(p.x.toFloat(), p.y.toFloat(), (p.x + p.w).toFloat(), (p.y + p.h).toFloat()), paint)
 
         if (title != null) {
-            val s = pw.toFloat() / OUT_W
-            val ty = TitleRenderer.y(title.height, titlePosY) * s
+            val s = pw.toFloat() / outW
+            val ty = TitleRenderer.y(title.height, titlePosY, outH) * s
             c.drawBitmap(title, null, RectF(0f, ty, pw.toFloat(), ty + title.height * s), paint)
         }
         return out

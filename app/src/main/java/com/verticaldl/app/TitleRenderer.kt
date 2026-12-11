@@ -18,7 +18,7 @@ enum class CorTitulo(val texto: Int, val caixa: Int) {
     AMARELO(Color.rgb(255, 214, 0), Color.argb(160, 0, 0, 0)),
 }
 
-/** size em pixels no vídeo final (1080 de largura). posY de 0f (topo) a 1f (base). */
+/** size em pixels para uma saída de 1080px de largura; escala proporcionalmente nos outros formatos. */
 data class TitleConfig(
     val show: Boolean = false,
     val text: String = "",
@@ -29,7 +29,7 @@ data class TitleConfig(
 )
 
 /**
- * Desenha o título numa imagem PNG transparente com a largura do vídeo (1080).
+ * Desenha o título numa imagem PNG transparente com a largura do vídeo final.
  * A mesma imagem é usada na prévia e sobreposta pelo FFmpeg no vídeo final,
  * então não depende de fontes dentro do FFmpeg.
  */
@@ -40,18 +40,21 @@ object TitleRenderer {
     fun render(cfg: TitleConfig, width: Int = VideoLayout.OUT_W): Bitmap? {
         val text = cfg.text.trim()
         if (!cfg.show || text.isEmpty()) return null
+        val scale = width.toFloat() / VideoLayout.OUT_W
+        val margin = (MARGIN * scale).roundToInt().coerceAtLeast(1)
+        val textSize = cfg.size * scale
 
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = cfg.size
+            this.textSize = textSize
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             color = cfg.cor.texto
             // sombra deixa legível em qualquer fundo (exceto texto preto, que fica limpo)
             if (!cfg.caixa && cfg.cor != CorTitulo.PRETO) {
-                setShadowLayer(cfg.size * 0.10f, 0f, cfg.size * 0.04f, Color.argb(220, 0, 0, 0))
+                setShadowLayer(textSize * 0.10f, 0f, textSize * 0.04f, Color.argb(220, 0, 0, 0))
             }
         }
 
-        val textWidth = width - MARGIN * 2
+        val textWidth = (width - margin * 2).coerceAtLeast(1)
         val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, textWidth)
             .setAlignment(Layout.Alignment.ALIGN_CENTER)
             .setLineSpacing(0f, 1.08f)
@@ -59,8 +62,8 @@ object TitleRenderer {
             .setEllipsize(TextUtils.TruncateAt.END)
             .build()
 
-        val padV = (cfg.size * 0.35f).roundToInt()
-        val padH = (cfg.size * 0.45f).roundToInt()
+        val padV = (textSize * 0.35f).roundToInt()
+        val padH = (textSize * 0.45f).roundToInt()
         val bmp = Bitmap.createBitmap(width, layout.height + padV * 2, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
 
@@ -69,10 +72,10 @@ object TitleRenderer {
             val left = (width - maxLine) / 2f - padH
             val box = RectF(left.coerceAtLeast(8f), 0f, (width - left).coerceAtMost(width - 8f), bmp.height.toFloat())
             val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cfg.cor.caixa }
-            c.drawRoundRect(box, cfg.size * 0.3f, cfg.size * 0.3f, boxPaint)
+            c.drawRoundRect(box, textSize * 0.3f, textSize * 0.3f, boxPaint)
         }
 
-        c.translate(MARGIN.toFloat(), padV.toFloat())
+        c.translate(margin.toFloat(), padV.toFloat())
         layout.draw(c)
         return bmp
     }

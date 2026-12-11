@@ -31,6 +31,8 @@ object Engine {
             if (!ready) {
                 YoutubeDL.getInstance().init(ctx)
                 FFmpeg.getInstance().init(ctx)
+                // Usa a versão que já veio no APK; evita uma atualização online a cada abertura.
+                runCatching { installBundled(ctx) }
                 ready = true
             }
         }
@@ -286,12 +288,12 @@ object Engine {
         // Duração real do resultado (segmentos ativos + velocidade), para a barra de progresso.
         val outMs = (sourceSpanMs / fx.velocidade.coerceAtLeast(0.1f)).toLong()
         val audioOut = hasAudio && !fx.semSom
-        val renderW = if (previewMode) 480 else VideoLayout.OUT_W
-        val renderH = if (previewMode) 854 else VideoLayout.OUT_H
+        val renderW = if (previewMode) (cfg.formato.width / 2).coerceAtLeast(2) else cfg.formato.width
+        val renderH = if (previewMode) (cfg.formato.height / 2).coerceAtLeast(2) else cfg.formato.height
 
-        // Título vira um PNG transparente 1080px de largura, sobreposto pelo FFmpeg
-        val titleBmp = TitleRenderer.render(title)
-        val titleY = titleBmp?.let { TitleRenderer.y(it.height, title.posY) }
+        // O PNG do título usa a largura e a escala do formato final.
+        val titleBmp = TitleRenderer.render(title, renderW)
+        val titleY = titleBmp?.let { TitleRenderer.y(it.height, title.posY, renderH) }
         val titlePng = titleBmp?.let { bmp ->
             File(dir, "titulo.png").also { f ->
                 f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -299,7 +301,7 @@ object Engine {
             }
         }
 
-        // Foto de fundo (já recortada em 1080x1920)
+        // Foto de fundo já recortada nas dimensões do formato selecionado.
         val bgJpg = if (cfg.fundo == Fundo.IMAGEM && cfg.imagem != null) {
             File(dir, "fundo.jpg").also { f ->
                 f.outputStream().use { cfg.imagem.compress(Bitmap.CompressFormat.JPEG, 92, it) }
