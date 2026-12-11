@@ -24,6 +24,8 @@ class ExportActivity : AppCompatActivity() {
         const val EXTRA_TITLE = "export_title"
         const val EXTRA_TITLE_SIZE = "export_title_size"
         const val EXTRA_TITLE_COLOR = "export_title_color"
+        const val EXTRA_TITLE_X = "export_title_x"
+        const val EXTRA_TITLE_Y = "export_title_y"
         const val EXTRA_OUTPUT_FORMAT = "export_output_format"
         const val EXTRA_CROP_LEFT = "export_crop_left"
         const val EXTRA_CROP_TOP = "export_crop_top"
@@ -115,7 +117,8 @@ class ExportActivity : AppCompatActivity() {
                 show = titleText.isNotBlank(),
                 text = titleText,
                 size = intent.getFloatExtra(EXTRA_TITLE_SIZE, 64f),
-                posY = 0.06f,
+                posY = intent.getFloatExtra(EXTRA_TITLE_Y, 0.06f).coerceIn(0f, 1f),
+                posX = intent.getFloatExtra(EXTRA_TITLE_X, 0.5f).coerceIn(0f, 1f),
                 cor = titleColor,
                 customColor = intent.getIntExtra(EXTRA_TEXT_COLOR, titleColor.texto),
             )
@@ -130,7 +133,9 @@ class ExportActivity : AppCompatActivity() {
             txtStatus.text = "Exportando em ${resolution.label} · ${format.label}…"
             progress.isIndeterminate = false
             progress.setProgressCompat(0, false)
-            val outputDir = File(cacheDir, "exports/${System.currentTimeMillis()}").apply { mkdirs() }
+            val outputDir = File(filesDir, "VerticalDL/exports/${System.currentTimeMillis()}").apply { mkdirs() }
+            val shelfTitle = titleText.ifBlank { input.nameWithoutExtension }
+            File(outputDir, "video.title").writeText(shelfTitle.take(180))
             val output = Engine.applyLayout(
                 ctx = applicationContext,
                 input = input,
@@ -150,6 +155,7 @@ class ExportActivity : AppCompatActivity() {
                 },
                 outputDir = outputDir,
             )
+            outputDir.listFiles().orEmpty().filter { it != output.file && it.name != "video.title" }.forEach { it.delete() }
             if (userCancelled) throw CancellationException("Exportação cancelada")
 
             btnCancel.isEnabled = false

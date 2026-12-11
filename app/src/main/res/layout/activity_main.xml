@@ -142,5 +142,41 @@
                     android:textSize="13sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:orientation="horizontal">
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnMeusVideos"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:text="Meus vídeos"
+                android:textColor="#1769E0"
+                app:strokeColor="#8AADE0" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTelegram"
+                style="@style/Widget.Material3.Button.OutlinedButton"
+                android:layout_width="0dp"
+                android:layout_height="48dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:text="Telegram Vertical DL"
+                android:textColor="#1769E0"
+                app:strokeColor="#8AADE0" />
+        </LinearLayout>
+        <TextView
+            android:id="@+id/txtAppVersion"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="Versão 1.2.1"
+            android:textColor="#64748B"
+            android:textSize="12sp" />
     </LinearLayout>
 </ScrollView>

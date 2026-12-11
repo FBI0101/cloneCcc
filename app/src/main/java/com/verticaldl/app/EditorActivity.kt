@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.MotionEvent
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.ImageView
@@ -40,7 +41,7 @@ class EditorActivity : AppCompatActivity() {
         const val EXTRA_TITLE = "title"
 
         private val TEXT_COLORS = listOf(Color.WHITE, Color.BLACK, Color.YELLOW, Color.RED, Color.rgb(255, 112, 67), Color.rgb(255, 193, 7), Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA, Color.rgb(255, 105, 180))
-        private const val WHATSAPP_CHANNEL = "https://whatsapp.com/channel/0029VbEWYNxFy72JhEeA8q2H"
+        private const val TELEGRAM_URL = "https://t.me/verticaldl"
 
         private val BACKGROUND_COLORS = listOf(
             Color.BLACK,
@@ -100,6 +101,12 @@ class EditorActivity : AppCompatActivity() {
     private var textColor = Color.WHITE
     private var selectedPreset = Preset.ORIGINAL
     private var outputResolution = OutputResolution.RAPIDA_720
+    private var titlePosX = 0.5f
+    private var titlePosY = 0.06f
+    private var titleDragStartX = 0f
+    private var titleDragStartY = 0f
+    private var titleDragStartPosX = 0.5f
+    private var titleDragStartPosY = 0.06f
     private var busy = false
     private var photoLoading = false
     private var photoLoadId = 0
@@ -319,10 +326,41 @@ class EditorActivity : AppCompatActivity() {
             findViewById<TextView>(R.id.txtContraste).text = "Contraste: ${value.toInt()}%"
             atualizarPrevia()
         }
-        findViewById<MaterialButton>(R.id.btnCanalWhatsApp).setOnClickListener {
-            runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, AndroidUri.parse(WHATSAPP_CHANNEL))) }
-                .onFailure { toast("Não foi possível abrir o canal do WhatsApp") }
+        findViewById<MaterialButton>(R.id.btnTelegramEditor).setOnClickListener {
+            runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, AndroidUri.parse(TELEGRAM_URL))) }
+                .onFailure { toast("Não foi possível abrir o Telegram") }
         }
+        preview.setOnTouchListener { _, event -> moverTextoNaPrevia(event) }
+    }
+
+    private fun moverTextoNaPrevia(event: MotionEvent): Boolean {
+        if (edtTexto.text.isNullOrBlank()) return false
+        val outputSize = outputFormat.previewSize()
+        val contentW = (preview.width - preview.paddingLeft - preview.paddingRight).coerceAtLeast(1)
+        val contentH = (preview.height - preview.paddingTop - preview.paddingBottom).coerceAtLeast(1)
+        val scale = minOf(contentW.toFloat() / outputSize.first, contentH.toFloat() / outputSize.second)
+        val shownW = outputSize.first * scale
+        val shownH = outputSize.second * scale
+        val left = preview.paddingLeft + (contentW - shownW) / 2f
+        val top = preview.paddingTop + (contentH - shownH) / 2f
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (event.x !in left..(left + shownW) || event.y !in top..(top + shownH)) return false
+                titleDragStartX = event.x
+                titleDragStartY = event.y
+                titleDragStartPosX = titlePosX
+                titleDragStartPosY = titlePosY
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                titlePosX = (titleDragStartPosX + (event.x - titleDragStartX) / shownW).coerceIn(0f, 1f)
+                titlePosY = (titleDragStartPosY + (event.y - titleDragStartY) / shownH).coerceIn(0f, 1f)
+                atualizarPrevia()
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> return true
+        }
+        return false
     }
 
     private fun abrirSeletorDeFoto() {
@@ -455,7 +493,8 @@ class EditorActivity : AppCompatActivity() {
             show = !edtTexto.text.isNullOrBlank(),
             text = edtTexto.text?.toString().orEmpty(),
             size = sldTamanhoTexto.value,
-            posY = 0.06f,
+            posY = titlePosY,
+            posX = titlePosX,
             cor = color,
             customColor = textColor,
         )
@@ -523,6 +562,8 @@ class EditorActivity : AppCompatActivity() {
                     .putExtra(ExportActivity.EXTRA_TITLE, title.text)
                     .putExtra(ExportActivity.EXTRA_TITLE_SIZE, title.size)
                     .putExtra(ExportActivity.EXTRA_TITLE_COLOR, title.cor.name)
+                    .putExtra(ExportActivity.EXTRA_TITLE_X, title.posX)
+                    .putExtra(ExportActivity.EXTRA_TITLE_Y, title.posY)
                     .putExtra(ExportActivity.EXTRA_OUTPUT_FORMAT, outputFormat.name)
                     .putExtra(ExportActivity.EXTRA_CROP_LEFT, effects.crop.left)
                     .putExtra(ExportActivity.EXTRA_CROP_TOP, effects.crop.top)

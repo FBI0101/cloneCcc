@@ -24,6 +24,7 @@ data class TitleConfig(
     val text: String = "",
     val size: Float = 64f,
     val posY: Float = 0.06f,
+    val posX: Float = 0.5f,
     val cor: CorTitulo = CorTitulo.BRANCO,
     val caixa: Boolean = false,
     val customColor: Int? = null,
@@ -62,6 +63,9 @@ object TitleRenderer {
             .setMaxLines(4)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build()
+        val maxLineWidth = (0 until layout.lineCount).maxOf { layout.getLineWidth(it) }
+        val maxShift = ((width - maxLineWidth) / 2f - margin).coerceAtLeast(0f)
+        val textShift = (cfg.posX.coerceIn(0f, 1f) - 0.5f) * 2f * maxShift
 
         val padV = (textSize * 0.35f).roundToInt()
         val padH = (textSize * 0.45f).roundToInt()
@@ -69,14 +73,14 @@ object TitleRenderer {
         val c = Canvas(bmp)
 
         if (cfg.caixa) {
-            val maxLine = (0 until layout.lineCount).maxOf { layout.getLineWidth(it) }
-            val left = (width - maxLine) / 2f - padH
+            val maxLine = maxLineWidth
+            val left = (width - maxLine) / 2f - padH + textShift
             val box = RectF(left.coerceAtLeast(8f), 0f, (width - left).coerceAtMost(width - 8f), bmp.height.toFloat())
             val boxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = cfg.cor.caixa }
             c.drawRoundRect(box, textSize * 0.3f, textSize * 0.3f, boxPaint)
         }
 
-        c.translate(margin.toFloat(), padV.toFloat())
+        c.translate(margin.toFloat() + textShift, padV.toFloat())
         layout.draw(c)
         return bmp
     }

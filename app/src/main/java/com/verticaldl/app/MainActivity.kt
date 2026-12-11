@@ -22,6 +22,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPaste: MaterialButton
     private lateinit var progress: LinearProgressIndicator
     private lateinit var txtStatus: TextView
+    private lateinit var btnMyVideos: MaterialButton
+    private lateinit var btnTelegram: MaterialButton
     private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,6 +35,11 @@ class MainActivity : AppCompatActivity() {
         btnPaste = findViewById(R.id.btnColar)
         progress = findViewById(R.id.progress)
         txtStatus = findViewById(R.id.txtStatus)
+        btnMyVideos = findViewById(R.id.btnMeusVideos)
+        btnTelegram = findViewById(R.id.btnTelegram)
+        findViewById<TextView>(R.id.txtAppVersion).text = "Versão ${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
+        btnMyVideos.setOnClickListener { startActivity(Intent(this, LibraryActivity::class.java)) }
+        btnTelegram.setOnClickListener { abrirTelegram() }
 
         btnPaste.setOnClickListener {
             val clipboard = getSystemService(ClipboardManager::class.java)
@@ -119,6 +126,11 @@ class MainActivity : AppCompatActivity() {
 
     private fun status(message: String) {
         txtStatus.text = message
+    }
+
+    private fun abrirTelegram() {
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/verticaldl"))) }
+            .onFailure { toast("Não foi possível abrir o Telegram") }
     }
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()

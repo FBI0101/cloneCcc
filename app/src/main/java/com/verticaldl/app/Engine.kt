@@ -134,7 +134,8 @@ object Engine {
     }
 
     fun cleanCache(ctx: Context) {
-        File(ctx.cacheDir, "dl").deleteRecursively()
+        // Downloads e renders concluídos são conteúdo do usuário; não limpar ao abrir o app.
+        // Os diretórios temporários permanecem no cache e podem ser removidos pelo sistema.
     }
 
     // ---------------- Download ----------------
@@ -165,7 +166,7 @@ object Engine {
     private suspend fun downloadOnce(ctx: Context, url: String, onProgress: (Float) -> Unit): Download =
         withContext(Dispatchers.IO) {
             ensureReady(ctx)
-            val dir = File(ctx.cacheDir, "dl/${System.currentTimeMillis()}").apply { mkdirs() }
+            val dir = File(ctx.filesDir, "VerticalDL/downloads/${System.currentTimeMillis()}").apply { mkdirs() }
             val req = YoutubeDLRequest(url).apply {
                 addOption("--no-playlist")
                 addOption("--no-update")
@@ -428,8 +429,9 @@ object Engine {
     /** Salva em Movies/VerticalDL. Não precisa de permissão no Android 10+. */
     fun saveToGallery(ctx: Context, file: File): Uri {
         val ext = file.extension.ifBlank { "mp4" }
+        val displayName = "VerticalDL_${System.currentTimeMillis()}.$ext"
         val values = ContentValues().apply {
-            put(MediaStore.Video.Media.DISPLAY_NAME, "VerticalDL_${System.currentTimeMillis()}.$ext")
+            put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Video.Media.MIME_TYPE, mimeOf(file))
             put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/VerticalDL")
             put(MediaStore.Video.Media.IS_PENDING, 1)

@@ -137,6 +137,13 @@
                     android:maxLines="3"
                     android:textColor="#FFFFFF" />
             </com.google.android.material.textfield.TextInputLayout>
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="Arraste o texto diretamente na prévia para mudar a posição."
+                android:textColor="#B6B5BE"
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/txtTamanhoTexto"
@@ -294,12 +301,12 @@
                 app:strokeColor="#437E83" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnCanalWhatsApp"
+                android:id="@+id/btnTelegramEditor"
                 style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="match_parent"
                 android:layout_height="44dp"
                 android:layout_marginTop="8dp"
-                android:text="Siga o canal Vertical DL no WhatsApp"
+                android:text="Acompanhe o Vertical DL no Telegram"
                 android:textColor="#80EAF2" />
 
             <com.google.android.material.progressindicator.LinearProgressIndicator

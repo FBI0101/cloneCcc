@@ -3,34 +3,58 @@ package com.verticaldl.app
 import android.content.Intent
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.tabs.TabLayout
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/** Biblioteca local de clipes baixados, disponíveis para reabrir no editor. */
+/** Biblioteca persistente dos downloads, exports e clipes locais. */
 class LibraryActivity : AppCompatActivity() {
     private lateinit var listContainer: LinearLayout
+    private lateinit var emptyView: TextView
+    private lateinit var tabs: TabLayout
+    private var currentCategory = VideoCategory.DOWNLOADED
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_library)
-        listContainer = findViewById(R.id.clipList)
+        listContainer = findViewById(R.id.videoList)
+        emptyView = findViewById(R.id.txtVazio)
+        tabs = findViewById(R.id.videoTabs)
         findViewById<MaterialButton>(R.id.btnVoltar).setOnClickListener { finish() }
-        carregarClipes()
+        VideoCategory.values().forEach { tabs.addTab(tabs.newTab().setText(it.label)) }
+        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                currentCategory = VideoCategory.values().getOrElse(tab.position) { VideoCategory.DOWNLOADED }
+                carregarVideos()
+            }
+            override fun onTabUnselected(tab: TabLayout.Tab) = Unit
+            override fun onTabReselected(tab: TabLayout.Tab) = Unit
+        })
+        carregarVideos()
     }
 
     override fun onResume() {
         super.onResume()
-        if (::listContainer.isInitialized) carregarClipes()
+        if (::listContainer.isInitialized) carregarVideos()
     }
 
-    private fun carregarClipes() {
+    private fun carregarVideos() {
         listContainer.removeAllViews()
-        val clips = ClipLibrary.list(applicationContext)
-        findViewById<TextView>(R.id.txtVazio).visibility = if (clips.isEmpty()) android.view.View.VISIBLE else android.view.View.GONE
-        clips.forEach { clip ->
+        val videos = LocalVideoLibrary.list(applicationContext, currentCategory)
+        emptyView.visibility = if (videos.isEmpty()) View.VISIBLE else View.GONE
+        emptyView.text = when (currentCategory) {
+            VideoCategory.DOWNLOADED -> "Ainda não há downloads salvos neste aparelho."
+            VideoCategory.EXPORTED -> "Os vídeos exportados aparecerão aqui e também na galeria."
+            VideoCategory.CLIPS -> "Ainda não há clipes salvos."
+        }
+        videos.forEach { video ->
             val card = MaterialCardView(this).apply {
                 radius = dp(14).toFloat()
                 cardElevation = dp(1).toFloat()
@@ -42,27 +66,25 @@ class LibraryActivity : AppCompatActivity() {
                     LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { bottomMargin = dp(12) }
             }
-            val row = LinearLayout(this).apply {
+            val column = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(12), dp(12), dp(12))
             }
-            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            val name = TextView(this).apply {
-                text = "${clip.title} · clipe ${clip.part}"
+            val title = TextView(this).apply {
+                text = video.title
                 setTextColor(0xFFFFFFFF.toInt())
                 textSize = 15f
                 maxLines = 2
             }
+            val date = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date(video.savedAt))
             val meta = TextView(this).apply {
-                // A data/hora é obtida sem depender de metadados externos.
-                text = "${clip.file.length() / 1024 / 1024} MB · salvo em ${java.text.SimpleDateFormat("dd/MM/yyyy HH:mm", java.util.Locale.getDefault()).format(java.util.Date(clip.savedAt))}"
+                text = "${video.detail} · $date"
                 setTextColor(0xFFAAAAAA.toInt())
                 textSize = 12f
                 setPadding(0, dp(4), 0, 0)
             }
-            details.addView(name)
-            details.addView(meta)
-            row.addView(details)
+            column.addView(title)
+            column.addView(meta)
             val actions = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.END
@@ -72,8 +94,8 @@ class LibraryActivity : AppCompatActivity() {
                 text = "Assistir"
                 setOnClickListener {
                     startActivity(Intent(this@LibraryActivity, PlayerActivity::class.java)
-                        .putExtra(PlayerActivity.EXTRA_FILE, clip.file.absolutePath)
-                        .putExtra(PlayerActivity.EXTRA_TITLE, "${clip.title} · clipe ${clip.part}"))
+                        .putExtra(PlayerActivity.EXTRA_FILE, video.file.absolutePath)
+                        .putExtra(PlayerActivity.EXTRA_TITLE, video.title))
                 }
             }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = dp(8)
@@ -82,12 +104,12 @@ class LibraryActivity : AppCompatActivity() {
                 text = "Editar"
                 setOnClickListener {
                     startActivity(Intent(this@LibraryActivity, EditorActivity::class.java)
-                        .putExtra(EditorActivity.EXTRA_FILE, clip.file.absolutePath)
-                        .putExtra(EditorActivity.EXTRA_TITLE, "${clip.title} · clipe ${clip.part}"))
+                        .putExtra(EditorActivity.EXTRA_FILE, video.file.absolutePath)
+                        .putExtra(EditorActivity.EXTRA_TITLE, video.title))
                 }
             })
-            row.addView(actions)
-            card.addView(row)
+            column.addView(actions)
+            card.addView(column)
             listContainer.addView(card)
         }
     }
