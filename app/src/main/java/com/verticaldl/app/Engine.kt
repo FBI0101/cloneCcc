@@ -3,6 +3,8 @@ package com.verticaldl.app
 import android.content.ContentValues
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.provider.MediaStore
@@ -15,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 
 /** Download (yt-dlp), processamento (FFmpeg) e salvar na galeria. */
 object Engine {
@@ -184,6 +187,28 @@ object Engine {
 
     // ---------------- Frames ----------------
 
+    private fun trackTypes(file: File): Set<String> {
+        val extractor = MediaExtractor()
+        return try {
+            extractor.setDataSource(file.absolutePath)
+            buildSet {
+                for (i in 0 until extractor.trackCount) {
+                    extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.let { add(it) }
+                }
+            }
+        } finally {
+            extractor.release()
+        }
+    }
+
+    private fun validateOutput(file: File, audioExpected: Boolean) {
+        val types = trackTypes(file)
+        if (types.none { it.startsWith("video/") }) error("O arquivo exportado não contém uma faixa de vídeo.")
+        if (audioExpected && types.none { it.startsWith("audio/") }) {
+            error("A exportação terminou sem faixa de áudio. O original tem áudio; tente novamente.")
+        }
+    }
+
     class VideoInfo(val frames: List<Bitmap>, val durationMs: Long, val hasAudio: Boolean)
 
     /** Lê duração, áudio e 3 frames (início/meio/fim) dentro do trecho [startMs, endMs]. */
@@ -192,7 +217,9 @@ object Engine {
         try {
             r.setDataSource(file.absolutePath)
             val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val hasAudio = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+            val metadataAudio = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes"
+            val hasAudio = runCatching { metadataAudio || trackTypes(file).any { it.startsWith("audio/") } }
+                .getOrDefault(metadataAudio)
             val a = startMs.coerceIn(0L, dur)
             val b = if (endMs <= 0L || endMs > dur) dur else endMs
             val span = (b - a).coerceAtLeast(0L)
@@ -205,6 +232,21 @@ object Engine {
             VideoInfo(frames, dur, hasAudio)
         } finally {
             r.release()
+        }
+    }
+
+    suspend fun readFrame(file: File, timeMs: Long): Bitmap? = withContext(Dispatchers.IO) {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.getScaledFrameAtTime(
+                timeMs.coerceAtLeast(0L) * 1000L,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                540,
+                960,
+            )
+        } finally {
+            retriever.release()
         }
     }
 
@@ -230,11 +272,19 @@ object Engine {
         onProgress: (Float) -> Unit,
         outputDir: File? = null,
         previewMode: Boolean = false,
+        timelineSegments: List<TimelineSegment>? = null,
     ): Output = withContext(Dispatchers.IO) {
         ensureReady(ctx)
         val dir = (outputDir ?: input.parentFile ?: error("Pasta do vídeo não encontrada.")).apply { mkdirs() }
-        // duração real do resultado (corte + velocidade), para a barra de progresso
-        val outMs = (fx.duracaoMs(durationMs) / fx.velocidade).toLong()
+        val segments = timelineSegments?.mapNotNull { segment ->
+            val start = segment.startMs.coerceIn(0L, durationMs)
+            val end = segment.endMs.coerceIn(0L, durationMs)
+            if (end - start < 100L) null else segment.copy(startMs = start, endMs = end)
+        }?.sortedBy { it.startMs }
+        if (timelineSegments != null && segments.isNullOrEmpty()) error("A timeline não tem nenhum trecho para exportar.")
+        val sourceSpanMs = segments?.sumOf { it.endMs - it.startMs } ?: fx.duracaoMs(durationMs)
+        // Duração real do resultado (segmentos ativos + velocidade), para a barra de progresso.
+        val outMs = (sourceSpanMs / fx.velocidade.coerceAtLeast(0.1f)).toLong()
         val audioOut = hasAudio && !fx.semSom
         val renderW = if (previewMode) 480 else VideoLayout.OUT_W
         val renderH = if (previewMode) 854 else VideoLayout.OUT_H
@@ -257,7 +307,8 @@ object Engine {
         } else null
 
         fun build(c: LayoutConfig, out: File, codec: List<String>): List<String> {
-            val args = (Effects.trimArgs(fx, durationMs) + listOf("-i", input.absolutePath)).toMutableList()
+            val args = ((if (segments == null) Effects.trimArgs(fx, durationMs) else emptyList()) +
+                listOf("-i", input.absolutePath)).toMutableList()
             var next = 1
             var bgIdx: Int? = null
             if (c.fundo == Fundo.IMAGEM && bgJpg != null) {
@@ -269,10 +320,47 @@ object Engine {
                 args += listOf("-i", titlePng.absolutePath)
                 titleIdx = next++
             }
-            val filter = VideoLayout.ffmpegFilter(
-                srcW, srcH, c, bgIdx, titleIdx, titleY, fx, hasAudio,
-                totalDurationMs = durationMs, outW = renderW, outH = renderH,
+            val prefix = mutableListOf<String>()
+            var videoInput = "[0:v]"
+            var audioInput = "[0:a]"
+            if (segments != null) {
+                val workingW = if (previewMode) renderW * 2 else null
+                val workingH = if (previewMode) renderH * 2 else null
+                val segmentFx = fx.copy(transicaoEntradaMs = 0L, transicaoSaidaMs = 0L)
+                segments.forEachIndexed { index, segment ->
+                    val start = String.format(Locale.US, "%.3f", segment.startMs / 1000f)
+                    val end = String.format(Locale.US, "%.3f", segment.endMs / 1000f)
+                    prefix += "[0:v]trim=start=$start:end=$end,setpts=PTS-STARTPTS," +
+                        "${Effects.videoChain(segmentFx, workingW, workingH)}[segv$index]"
+                    if (audioOut) {
+                        val chain = Effects.audioChain(segmentFx) ?: "anull"
+                        prefix += "[0:a]atrim=start=$start:end=$end,asetpts=PTS-STARTPTS,$chain[sega$index]"
+                    }
+                }
+                val concatInputs = segments.indices.joinToString("") { i ->
+                    "[segv$i]" + if (audioOut) "[sega$i]" else ""
+                }
+                val labels = if (audioOut) "[timelinev][timelinea]" else "[timelinev]"
+                if (segments.size == 1) {
+                    prefix += "[segv0]null[timelinev]"
+                    if (audioOut) prefix += "[sega0]anull[timelinea]"
+                } else {
+                    prefix += "$concatInputs concat=n=${segments.size}:v=1:a=${if (audioOut) 1 else 0}$labels"
+                }
+                if (audioOut) {
+                    val fadeFx = fx.copy(velocidade = 1f, volume = 1f, inicioMs = 0L, fimMs = 0L)
+                    val fade = Effects.audioChain(fadeFx, outMs) ?: "anull"
+                    prefix += "[timelinea]$fade[outputa]"
+                }
+                videoInput = "[timelinev]"
+                audioInput = if (audioOut) "[outputa]" else "[0:a]"
+            }
+            val composition = VideoLayout.ffmpegFilter(
+                srcW, srcH, c, bgIdx, titleIdx, titleY, fx, audioOut,
+                totalDurationMs = sourceSpanMs, outW = renderW, outH = renderH,
+                videoInput = videoInput, audioInput = audioInput, sourceAlreadyFiltered = segments != null,
             )
+            val filter = (prefix + composition).joinToString(";")
             val maps = if (audioOut) listOf("-map", "[v]", "-map", "[a]") else listOf("-map", "[v]", "-an")
             return args + listOf("-filter_complex", filter) + maps + codec + listOf(out.absolutePath)
         }
@@ -297,6 +385,7 @@ object Engine {
             for (codec in mp4Codecs) {
                 try {
                     FFmpegRunner.run(ctx, build(c, out, codec), outMs, onProgress)
+                    validateOutput(out, audioOut)
                     return out
                 } catch (e: Exception) {
                     last = e
@@ -313,6 +402,7 @@ object Engine {
             ) + (if (audioOut) listOf("-c:a", "libopus", "-b:a", audioBitrate) else emptyList())
             try {
                 FFmpegRunner.run(ctx, build(cfg, out, vp9), outMs, onProgress)
+                validateOutput(out, audioOut)
                 Output(out, "Salvo em WebM com fundo transparente (para usar em editores).")
             } catch (e: Exception) {
                 val f = runMp4(cfg.copy(fundo = Fundo.COR, cor = VideoLayout.CHROMA_GREEN))

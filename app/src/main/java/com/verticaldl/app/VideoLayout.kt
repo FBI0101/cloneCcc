@@ -70,6 +70,9 @@ object VideoLayout {
         totalDurationMs: Long? = null,
         outW: Int = OUT_W,
         outH: Int = OUT_H,
+        videoInput: String = "[0:v]",
+        audioInput: String = "[0:a]",
+        sourceAlreadyFiltered: Boolean = false,
     ): String {
         // srcW/srcH = tamanho já recortado
         val p = place(srcW, srcH, cfg, outW, outH)
@@ -80,8 +83,12 @@ object VideoLayout {
         val workingH = if (isLowResolutionPreview) outH * 2 else null
 
         // Efeitos no vídeo original (recorte, espelho, filtros, nitidez, velocidade)
-        parts += "[0:v]${Effects.videoChain(fx, workingW, workingH)}[src]"
-        if (hasAudio) Effects.audioChain(fx, totalDurationMs)?.let { parts += "[0:a]$it[a]" }
+        val videoChain = if (sourceAlreadyFiltered) "null" else Effects.videoChain(fx, workingW, workingH)
+        parts += "$videoInput$videoChain[src]"
+        if (hasAudio) {
+            val audioChain = if (sourceAlreadyFiltered) "anull" else Effects.audioChain(fx, totalDurationMs)
+            audioChain?.let { parts += "$audioInput$it[a]" }
+        }
 
         val fgSrc: String
         if (cfg.fundo == Fundo.DESFOCADO) {

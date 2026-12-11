@@ -58,6 +58,7 @@ class EditorActivity : AppCompatActivity() {
 
     private lateinit var file: File
     private var frames: List<Bitmap> = emptyList()
+    private var currentFrame: Bitmap? = null
     private var durationMs = 0L
     private var hasAudio = true
     private var frameIdx = 1
@@ -82,7 +83,11 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var previewContainer: FrameLayout
     private lateinit var videoPreview: AspectRatioVideoView
     private lateinit var btnPreviewToggle: MaterialButton
-    private lateinit var frameViews: List<ImageView>
+    private lateinit var timelineView: TimelineStripView
+    private lateinit var txtTimelineTime: TextView
+    private lateinit var btnSplitClip: MaterialButton
+    private lateinit var btnDeleteClip: MaterialButton
+    private lateinit var btnUndoTimeline: MaterialButton
     private lateinit var chipCor: Chip
     private lateinit var chipDesfocado: Chip
     private lateinit var chipImagem: Chip
@@ -127,6 +132,11 @@ class EditorActivity : AppCompatActivity() {
     private var renderedPreview: File? = null
     private var previewRevision = 0L
     private var renderedPreviewRevision = -1L
+    private val timelineSegments = mutableListOf<TimelineSegment>()
+    private val timelineUndo = mutableListOf<List<TimelineSegment>>()
+    private var nextSegmentId = 1L
+    private var playheadMs = 0L
+    private var selectedSegmentId: Long? = null
 
     private val escolherFoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) {
@@ -181,13 +191,17 @@ class EditorActivity : AppCompatActivity() {
                 frames = info.frames
                 durationMs = info.durationMs
                 hasAudio = info.hasAudio
+                timelineSegments.clear()
+                timelineSegments += TimelineSegment(nextSegmentId++, 0L, durationMs)
+                selectedSegmentId = timelineSegments.firstOrNull()?.id
+                playheadMs = 0L
                 sldVolume.isEnabled = hasAudio
                 atualizarVolume()
                 atualizarFaixas()
                 configurarTrecho()
-                frameIdx = frames.size / 2
-                frames.forEachIndexed { i, b -> frameViews.getOrNull(i)?.setImageBitmap(b) }
-                marcarFrame()
+                frameIdx = 0
+                timelineView.frames = frames
+                sincronizarTimeline()
                 mostrarStatus(null)
                 atualizar()
             } catch (e: Exception) {
@@ -200,7 +214,11 @@ class EditorActivity : AppCompatActivity() {
         preview = findViewById(R.id.preview)
         previewContainer = findViewById(R.id.previewContainer)
         btnPreviewToggle = findViewById(R.id.btnPreviewToggle)
-        frameViews = listOf(findViewById(R.id.frame0), findViewById(R.id.frame1), findViewById(R.id.frame2))
+        timelineView = findViewById(R.id.timelineStrip)
+        txtTimelineTime = findViewById(R.id.txtTimelineTime)
+        btnSplitClip = findViewById(R.id.btnSplitClip)
+        btnDeleteClip = findViewById(R.id.btnDeleteClip)
+        btnUndoTimeline = findViewById(R.id.btnUndoTimeline)
         chipCor = findViewById(R.id.chipCor)
         chipDesfocado = findViewById(R.id.chipDesfocado)
         chipImagem = findViewById(R.id.chipImagem)
@@ -343,6 +361,7 @@ class EditorActivity : AppCompatActivity() {
             fimMs = (s.values[1] * 1000).toLong()
             if (fimMs >= durationMs - 50) fimMs = 0L
             atualizarTextoTrecho()
+            sincronizarTimeline()
         }
         sldTrecho.addOnSliderTouchListener(object : RangeSlider.OnSliderTouchListener {
             override fun onStartTrackingTouch(slider: RangeSlider) {}
@@ -364,14 +383,119 @@ class EditorActivity : AppCompatActivity() {
     /** Atualiza as miniaturas para mostrar início/meio/fim do trecho escolhido. */
     private fun recarregarFrames() {
         lifecycleScope.launch {
-            runCatching { Engine.readInfo(file, inicioMs, fimMs) }.onSuccess { info ->
+            runCatching { Engine.readInfo(file, 0L, 0L) }.onSuccess { info ->
                 frames = info.frames
-                frameIdx = frameIdx.coerceIn(0, frames.size - 1)
-                frames.forEachIndexed { i, b -> frameViews.getOrNull(i)?.setImageBitmap(b) }
-                marcarFrame()
+                frameIdx = frameIdx.coerceIn(0, frames.lastIndex)
+                timelineView.frames = frames
+                currentFrame?.recycle()
+                currentFrame = null
                 atualizar()
             }
         }
+    }
+
+    private fun trechosVisiveis(): List<TimelineSegment> {
+        val rangeEnd = if (fimMs <= 0L || fimMs > durationMs) durationMs else fimMs
+        return timelineSegments.mapNotNull { segment ->
+            val start = maxOf(segment.startMs, inicioMs).coerceIn(0L, durationMs)
+            val end = minOf(segment.endMs, rangeEnd).coerceIn(0L, durationMs)
+            if (end - start < 100L) null else segment.copy(startMs = start, endMs = end)
+        }
+    }
+
+    private fun sincronizarTimeline() {
+        if (!::timelineView.isInitialized || durationMs <= 0L) return
+        val visible = trechosVisiveis()
+        timelineView.durationMs = durationMs
+        timelineView.segments = visible
+        timelineView.frames = frames
+        timelineView.playheadMs = playheadMs
+        timelineView.selectedSegmentId = selectedSegmentId
+        val index = visible.indexOfFirst { it.id == selectedSegmentId }
+        txtTimelineTime.text = if (index >= 0) {
+            "Cursor ${fmtTempo(playheadMs)} · Clipe ${index + 1}/${visible.size}"
+        } else {
+            "Cursor ${fmtTempo(playheadMs)} · toque num trecho"
+        }
+        btnDeleteClip.isEnabled = visible.size > 1 && index >= 0
+        btnUndoTimeline.isEnabled = timelineUndo.isNotEmpty()
+        btnSplitClip.isEnabled = index >= 0
+    }
+
+    private fun posicionarCursor(timeMs: Long) {
+        playheadMs = timeMs.coerceIn(0L, durationMs)
+        val visible = trechosVisiveis()
+        val selected = visible.firstOrNull { playheadMs in it.startMs..it.endMs }
+            ?: visible.minByOrNull { minOf(kotlin.math.abs(playheadMs - it.startMs), kotlin.math.abs(playheadMs - it.endMs)) }
+        selectedSegmentId = selected?.id
+        sincronizarTimeline()
+        val requestedTime = playheadMs
+        lifecycleScope.launch {
+            val frame = runCatching { Engine.readFrame(file, requestedTime) }.getOrNull()
+            if (frame != null && playheadMs == requestedTime && !isFinishing) {
+                currentFrame?.recycle()
+                currentFrame = frame
+                atualizar(invalidatePreview = false)
+            } else {
+                frame?.recycle()
+            }
+        }
+    }
+
+    private fun guardarDesfazerTimeline() {
+        timelineUndo += timelineSegments.toList()
+        if (timelineUndo.size > 30) timelineUndo.removeAt(0)
+    }
+
+    private fun dividirNoCursor() {
+        val segment = timelineSegments.firstOrNull { it.id == selectedSegmentId }
+        if (segment == null || playheadMs <= segment.startMs + 150L || playheadMs >= segment.endMs - 150L) {
+            toast("Mova o cursor para dentro do clipe antes de dividir.")
+            return
+        }
+        guardarDesfazerTimeline()
+        val index = timelineSegments.indexOfFirst { it.id == segment.id }
+        timelineSegments.removeAt(index)
+        val left = TimelineSegment(nextSegmentId++, segment.startMs, playheadMs)
+        val right = TimelineSegment(nextSegmentId++, playheadMs, segment.endMs)
+        timelineSegments.addAll(index, listOf(left, right))
+        selectedSegmentId = right.id
+        sincronizarTimeline()
+    }
+
+    private fun excluirClipeSelecionado() {
+        val visible = trechosVisiveis()
+        val visibleIndex = visible.indexOfFirst { it.id == selectedSegmentId }
+        if (visibleIndex < 0 || visible.size <= 1) {
+            toast("Divida o clipe primeiro; não é possível excluir o último trecho.")
+            return
+        }
+        guardarDesfazerTimeline()
+        val removeIndex = timelineSegments.indexOfFirst { it.id == selectedSegmentId }
+        timelineSegments.removeAt(removeIndex)
+        val remaining = trechosVisiveis()
+        val next = remaining.getOrNull(visibleIndex.coerceAtMost(remaining.lastIndex)) ?: remaining.first()
+        selectedSegmentId = next.id
+        playheadMs = next.startMs
+        sincronizarTimeline()
+        posicionarCursor(playheadMs)
+        atualizar()
+    }
+
+    private fun desfazerTimeline() {
+        if (timelineUndo.isEmpty()) {
+            toast("Não há ação para desfazer.")
+            return
+        }
+        val previous = timelineUndo.removeAt(timelineUndo.lastIndex)
+        timelineSegments.clear()
+        timelineSegments.addAll(previous)
+        val visible = trechosVisiveis()
+        selectedSegmentId = visible.firstOrNull()?.id
+        playheadMs = visible.firstOrNull()?.startMs ?: 0L
+        sincronizarTimeline()
+        posicionarCursor(playheadMs)
+        atualizar()
     }
 
     private fun montarFiltros() {
@@ -470,14 +594,13 @@ class EditorActivity : AppCompatActivity() {
     }
 
     private fun configurarEventos() {
-        frameViews.forEachIndexed { i, v ->
-            v.setOnClickListener {
-                if (i < frames.size) {
-                    frameIdx = i
-                    marcarFrame()
-                    atualizar()
-                }
-            }
+        timelineView.onSeekPosition = { time -> posicionarCursor(time) }
+        btnSplitClip.setOnClickListener { dividirNoCursor() }
+        btnDeleteClip.setOnClickListener { excluirClipeSelecionado() }
+        btnUndoTimeline.setOnClickListener { desfazerTimeline() }
+
+        if (frames.isNotEmpty()) {
+            timelineView.frames = frames
         }
 
         chipCor.setOnClickListener { selecionarFundo(Fundo.COR) }
@@ -833,8 +956,8 @@ class EditorActivity : AppCompatActivity() {
         caixa = chkCaixa.isChecked,
     )
 
-    private fun atualizar() {
-        previewRevision++
+    private fun atualizar(invalidatePreview: Boolean = true) {
+        if (invalidatePreview) previewRevision++
         if (::videoPreview.isInitialized && videoPreview.visibility == View.VISIBLE) pararReproducaoPrevia()
         atualizarFaixas()
         if (frames.isEmpty()) return
@@ -842,15 +965,10 @@ class EditorActivity : AppCompatActivity() {
         titleBmp?.recycle()
         titleBmp = TitleRenderer.render(t)
         // recorte, espelho, filtro e nitidez aplicados no frame antes de montar o 9:16
-        val processed = Effects.previewFrame(frames[frameIdx], ajustes())
+        val sourceFrame = currentFrame ?: frames[frameIdx]
+        val processed = Effects.previewFrame(sourceFrame, ajustes())
         preview.setImageBitmap(VideoLayout.preview(processed, layoutCfg(), titleBmp, t.posY))
         processed.recycle()
-    }
-
-    private fun marcarFrame() {
-        frameViews.forEachIndexed { i, v ->
-            v.setBackgroundColor(if (i == frameIdx) Color.parseColor("#12C7D8") else Color.TRANSPARENT)
-        }
     }
 
     private fun atualizarFaixas() {
@@ -886,6 +1004,7 @@ class EditorActivity : AppCompatActivity() {
         }
         val frame = frames[frameIdx.coerceIn(0, frames.lastIndex)]
         val fx = ajustes()
+        val segments = trechosVisiveis()
         val (w, h) = Effects.croppedSize(frame.width, frame.height, fx)
         val layout = layoutCfg()
         val title = titleCfg()
@@ -902,11 +1021,12 @@ class EditorActivity : AppCompatActivity() {
                     durationMs = durationMs,
                     cfg = layout,
                     title = title,
-                    fx = fx,
+                    fx = fx.copy(inicioMs = 0L, fimMs = 0L),
                     hasAudio = hasAudio,
                     onProgress = { p -> runOnUiThread { setProgresso(p, "Renderizando prévia... ${p.toInt()}%") } },
                     outputDir = previewDirectory,
                     previewMode = true,
+                    timelineSegments = segments,
                 )
                 renderedPreview = out.file
                 renderedPreviewRevision = requestedRevision
@@ -927,13 +1047,23 @@ class EditorActivity : AppCompatActivity() {
         if (busy || frames.isEmpty()) return
         val ref = frames[frameIdx]
         val fx = ajustes()
+        val segments = trechosVisiveis()
         val (w, h) = Effects.croppedSize(ref.width, ref.height, fx)
         setBusy(true)
         lifecycleScope.launch {
             try {
                 val out = Engine.applyLayout(
-                    applicationContext, file, w, h, durationMs, layoutCfg(), titleCfg(), fx, hasAudio,
+                    ctx = applicationContext,
+                    input = file,
+                    srcW = w,
+                    srcH = h,
+                    durationMs = durationMs,
+                    cfg = layoutCfg(),
+                    title = titleCfg(),
+                    fx = fx.copy(inicioMs = 0L, fimMs = 0L),
+                    hasAudio = hasAudio,
                     onProgress = { p -> runOnUiThread { setProgresso(p, "Gerando vídeo... ${p.toInt()}%") } },
+                    timelineSegments = segments,
                 )
                 val uri = withContext(Dispatchers.IO) { Engine.saveToGallery(applicationContext, out.file) }
                 concluido(uri, Engine.mimeOf(out.file), out.note)
