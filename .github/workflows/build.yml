@@ -2,6 +2,8 @@ name: Gerar APK
 
 on:
   push:
+    branches: ["**"]
+    tags: ["v*"]
   workflow_dispatch:
   # Recompila toda segunda-feira para o APK sempre trazer o yt-dlp mais novo
   schedule:
@@ -43,11 +45,13 @@ jobs:
       # Link fixo para baixar direto no celular:
       # https://github.com/<usuario>/VerticalDL/releases/latest/download/VerticalDL.apk
       - name: Publicar APK em Releases
-        if: github.ref == 'refs/heads/main'
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk VerticalDL.apk
+          APK="VerticalDL-${GITHUB_REF_NAME}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
           V=$(cat app/src/main/assets/yt-dlp.version)
-          gh release delete latest -y --cleanup-tag || true
-          gh release create latest VerticalDL.apk --latest -t "VerticalDL (última versão)" -n "APK gerado do commit ${GITHUB_SHA::7} · yt-dlp $V"
+          gh release create "$GITHUB_REF_NAME" "$APK" --latest \
+            --title "VerticalDL ${GITHUB_REF_NAME}" \
+            --notes "APK gerado automaticamente do commit ${GITHUB_SHA::7} · yt-dlp $V"
