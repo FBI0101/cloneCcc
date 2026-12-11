@@ -678,7 +678,6 @@ class EditorActivity : AppCompatActivity() {
                 findViewById<Slider>(R.id.sldSaturacao).value = template.saturationSlider.coerceIn(0f, 200f)
                 findViewById<Slider>(R.id.sldContraste).value = template.contrastSlider.coerceIn(50f, 150f)
                 sldTamanhoTexto.value = template.titleSize.coerceIn(sldTamanhoTexto.valueFrom, sldTamanhoTexto.valueTo)
-                edtTexto.setText(template.titleText)
                 textColor = template.textColor
                 titlePosX = template.titlePosX.coerceIn(0f, 1f)
                 titlePosY = template.titlePosY.coerceIn(0f, 1f)
