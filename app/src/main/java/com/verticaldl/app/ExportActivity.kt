@@ -74,6 +74,7 @@ class ExportActivity : AppCompatActivity() {
         btnViewVideo = findViewById(R.id.btnViewExportedVideo)
         btnDone = findViewById(R.id.btnFinishExport)
         FFmpegRunner.resetCancellation()
+        Media3FastExporter.resetCancellation()
         btnCancel.setOnClickListener { cancelarExportacao() }
         btnShare.setOnClickListener { showShareOptions() }
         btnViewVideo.setOnClickListener { openExportedVideo() }
@@ -223,6 +224,7 @@ class ExportActivity : AppCompatActivity() {
         btnCancel.isEnabled = false
         btnCancel.text = "Cancelando…"
         txtStatus.text = "Interrompendo a exportação…"
+        Media3FastExporter.cancelCurrent()
         FFmpegRunner.cancelCurrent()
     }
 
@@ -247,6 +249,7 @@ class ExportActivity : AppCompatActivity() {
     override fun onDestroy() {
         if (exportRunning) {
             userCancelled = true
+            Media3FastExporter.cancelCurrent()
             FFmpegRunner.cancelCurrent()
         }
         backgroundBitmap?.recycle()

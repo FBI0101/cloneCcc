@@ -278,7 +278,6 @@ object Engine {
         previewMode: Boolean = false,
         timelineSegments: List<TimelineSegment>? = null,
     ): Output = withContext(Dispatchers.IO) {
-        ensureReady(ctx)
         val dir = (outputDir ?: input.parentFile ?: error("Pasta do vídeo não encontrada.")).apply { mkdirs() }
         val segments = timelineSegments?.mapNotNull { segment ->
             val start = segment.startMs.coerceIn(0L, durationMs)
@@ -292,6 +291,33 @@ object Engine {
         val audioOut = hasAudio && !fx.semSom
         val renderW = if (previewMode) (cfg.formato.width / 2).coerceAtLeast(2) else (cfg.formato.width * cfg.resolution.scale).toInt().coerceAtLeast(2)
         val renderH = if (previewMode) (cfg.formato.height / 2).coerceAtLeast(2) else (cfg.formato.height * cfg.resolution.scale).toInt().coerceAtLeast(2)
+
+        if (Media3FastExporter.canHandle(cfg, fx, previewMode, segments)) {
+            val acceleratedOutput = File(dir, "vertical.mp4")
+            try {
+                Media3FastExporter.export(
+                    context = ctx,
+                    input = input,
+                    output = acceleratedOutput,
+                    durationMs = durationMs,
+                    outputWidth = renderW,
+                    outputHeight = renderH,
+                    fx = fx,
+                    title = title,
+                    onProgress = onProgress,
+                )
+                validateOutput(acceleratedOutput, audioOut)
+                return@withContext Output(acceleratedOutput, null)
+            } catch (e: CancellationException) {
+                acceleratedOutput.delete()
+                throw e
+            } catch (e: Exception) {
+                acceleratedOutput.delete()
+                android.util.Log.w("VerticalDL", "Media3 não conseguiu exportar; usando FFmpeg.", e)
+            }
+        }
+
+        ensureReady(ctx)
 
         // O PNG do título usa a largura e a escala do formato final.
         val titleBmp = TitleRenderer.render(title, renderW)
