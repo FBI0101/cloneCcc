@@ -12,10 +12,11 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.effect.BitmapOverlay
 import androidx.media3.effect.Crop
 import androidx.media3.effect.OverlayEffect
+import androidx.media3.effect.OverlaySettings
 import androidx.media3.effect.Presentation
-import androidx.media3.effect.StaticOverlaySettings
 import androidx.media3.transformer.Composition
 import androidx.media3.transformer.EditedMediaItem
+import androidx.media3.transformer.Effects
 import androidx.media3.transformer.ExportException
 import androidx.media3.transformer.ExportResult
 import androidx.media3.transformer.ProgressHolder
@@ -99,13 +100,15 @@ object Media3FastExporter {
             )
             if (titleBitmap != null) {
                 val titleY = TitleRenderer.y(titleBitmap.height, title.posY, outputHeight)
-                val settings = StaticOverlaySettings.Builder()
+                val settings = OverlaySettings.Builder()
                     .setScale(1f, (titleBitmap.height.toFloat() / outputHeight).coerceIn(0.001f, 1f))
                     .setOverlayFrameAnchor(0f, 1f)
                     .setBackgroundFrameAnchor(0f, 1f - 2f * titleY / outputHeight)
                     .build()
                 videoEffects += OverlayEffect(
-                    listOf(BitmapOverlay.createStaticBitmapOverlay(titleBitmap, settings)),
+                    com.google.common.collect.ImmutableList.of(
+                        BitmapOverlay.createStaticBitmapOverlay(titleBitmap, settings.build()),
+                    ),
                 )
             }
 
@@ -124,7 +127,7 @@ object Media3FastExporter {
                 }
                 .build()
             val editedItem = EditedMediaItem.Builder(item)
-                .setEffects(androidx.media3.common.Effects(emptyList(), videoEffects))
+                .setEffects(Effects(emptyList(), videoEffects))
                 .build()
 
             withContext(Dispatchers.Main.immediate) {
