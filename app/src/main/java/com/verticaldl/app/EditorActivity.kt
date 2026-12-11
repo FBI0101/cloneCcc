@@ -3,6 +3,7 @@ package com.verticaldl.app
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
+import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -116,8 +117,9 @@ class EditorActivity : AppCompatActivity() {
         }
         file = File(path)
         bindViews()
-        txtProjectTitle.text = intent.getStringExtra(EXTRA_TITLE)
-            .orEmpty().ifBlank { file.nameWithoutExtension }.take(36)
+        val videoTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { file.nameWithoutExtension }
+        txtProjectTitle.text = videoTitle.take(36)
+        edtTexto.setText(videoTitle)
         btnExportar.isEnabled = false
 
         setupFormatos()
@@ -389,31 +391,39 @@ class EditorActivity : AppCompatActivity() {
             return toast("Escolha uma foto para o fundo")
         }
         val effects = editorEffects()
-        val (width, height) = Effects.croppedSize(source.width, source.height, effects)
         setBusy(true)
         lifecycleScope.launch {
             try {
-                val result = Engine.applyLayout(
-                    ctx = applicationContext,
-                    input = file,
-                    srcW = width,
-                    srcH = height,
-                    durationMs = durationMs,
-                    cfg = layoutConfig(),
-                    title = titleConfig(),
-                    fx = effects,
-                    hasAudio = hasAudio,
-                    onProgress = { value ->
-                        runOnUiThread { setProgress(value, "Exportando… ${value.toInt()}%") }
-                    },
-                )
-                withContext(Dispatchers.IO) {
-                    Engine.saveToGallery(applicationContext, result.file)
-                }
-                status("Salvo na Galeria › Movies/VerticalDL")
-                toast("Vídeo salvo na galeria")
+                val backgroundPath = if (backgroundMode == Fundo.IMAGEM) {
+                    withContext(Dispatchers.IO) {
+                        val folder = File(cacheDir, "export-requests").apply { mkdirs() }
+                        val imageFile = File(folder, "background-${System.currentTimeMillis()}.jpg")
+                        val saved = imageFile.outputStream().use { stream ->
+                            backgroundBitmap!!.compress(Bitmap.CompressFormat.JPEG, 92, stream)
+                        }
+                        check(saved) { "Não consegui preparar a foto de fundo." }
+                        imageFile.absolutePath
+                    }
+                } else ""
+
+                val title = titleConfig()
+                val request = Intent(this@EditorActivity, ExportActivity::class.java)
+                    .putExtra(ExportActivity.EXTRA_INPUT, file.absolutePath)
+                    .putExtra(ExportActivity.EXTRA_TITLE, title.text)
+                    .putExtra(ExportActivity.EXTRA_TITLE_SIZE, title.size)
+                    .putExtra(ExportActivity.EXTRA_TITLE_COLOR, title.cor.name)
+                    .putExtra(ExportActivity.EXTRA_OUTPUT_FORMAT, outputFormat.name)
+                    .putExtra(ExportActivity.EXTRA_CROP_LEFT, effects.crop.left)
+                    .putExtra(ExportActivity.EXTRA_CROP_TOP, effects.crop.top)
+                    .putExtra(ExportActivity.EXTRA_CROP_RIGHT, effects.crop.right)
+                    .putExtra(ExportActivity.EXTRA_CROP_BOTTOM, effects.crop.bottom)
+                    .putExtra(ExportActivity.EXTRA_SHARPNESS, effects.nitidez)
+                    .putExtra(ExportActivity.EXTRA_BACKGROUND_MODE, backgroundMode.name)
+                    .putExtra(ExportActivity.EXTRA_BACKGROUND_COLOR, backgroundColor)
+                    .putExtra(ExportActivity.EXTRA_BACKGROUND_PATH, backgroundPath)
+                startActivity(request)
             } catch (e: Exception) {
-                status("Erro ao exportar: ${Engine.friendlyError(e)}")
+                status("Não consegui iniciar a exportação: ${e.message?.take(200)}")
             } finally {
                 setBusy(false)
             }

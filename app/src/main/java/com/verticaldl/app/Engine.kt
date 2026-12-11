@@ -18,6 +18,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.util.Locale
+import java.util.concurrent.CancellationException
 
 /** Download (yt-dlp), processamento (FFmpeg) e salvar na galeria. */
 object Engine {
@@ -389,6 +390,8 @@ object Engine {
                     FFmpegRunner.run(ctx, build(c, out, codec), outMs, onProgress)
                     validateOutput(out, audioOut)
                     return out
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     last = e
                 }
@@ -406,6 +409,8 @@ object Engine {
                 FFmpegRunner.run(ctx, build(cfg, out, vp9), outMs, onProgress)
                 validateOutput(out, audioOut)
                 Output(out, "Salvo em WebM com fundo transparente (para usar em editores).")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val f = runMp4(cfg.copy(fundo = Fundo.COR, cor = VideoLayout.CHROMA_GREEN))
                 Output(f, "Este celular não gera vídeo transparente. Saiu com fundo verde (chroma key) para remover no editor.")
