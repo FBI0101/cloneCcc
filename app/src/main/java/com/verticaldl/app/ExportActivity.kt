@@ -2,6 +2,9 @@ package com.verticaldl.app
 
 import android.graphics.BitmapFactory
 import android.graphics.RectF
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.TextView
@@ -45,10 +48,16 @@ class ExportActivity : AppCompatActivity() {
 
     private lateinit var txtStatus: TextView
     private lateinit var txtPercent: TextView
+    private lateinit var txtTitle: TextView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var btnCancel: MaterialButton
+    private lateinit var btnShare: MaterialButton
+    private lateinit var btnViewVideo: MaterialButton
+    private lateinit var btnDone: MaterialButton
     private var exportRunning = true
     private var userCancelled = false
+    private var exportedUri: Uri? = null
+    private var exportedMime: String = "video/mp4"
     private var backgroundBitmap: android.graphics.Bitmap? = null
     private var backgroundFile: File? = null
 
@@ -58,10 +67,17 @@ class ExportActivity : AppCompatActivity() {
 
         txtStatus = findViewById(R.id.txtExportStatus)
         txtPercent = findViewById(R.id.txtExportPercent)
+        txtTitle = findViewById(R.id.txtExportTitle)
         progress = findViewById(R.id.progressExportPage)
         btnCancel = findViewById(R.id.btnCancelarExportacao)
+        btnShare = findViewById(R.id.btnShareExport)
+        btnViewVideo = findViewById(R.id.btnViewExportedVideo)
+        btnDone = findViewById(R.id.btnFinishExport)
         FFmpegRunner.resetCancellation()
         btnCancel.setOnClickListener { cancelarExportacao() }
+        btnShare.setOnClickListener { showShareOptions() }
+        btnViewVideo.setOnClickListener { openExportedVideo() }
+        btnDone.setOnClickListener { finish() }
 
         lifecycleScope.launch { runExport() }
     }
@@ -160,15 +176,22 @@ class ExportActivity : AppCompatActivity() {
 
             btnCancel.isEnabled = false
             txtStatus.text = "Salvando na galeria…"
-            withContext(Dispatchers.IO) {
+            val galleryUri = withContext(Dispatchers.IO) {
                 Engine.saveToGallery(applicationContext, output.file)
             }
+            exportedUri = galleryUri
+            exportedMime = Engine.mimeOf(output.file)
             progress.setProgressCompat(100, true)
             txtPercent.text = "100%"
             txtStatus.text = "Exportação concluída. Vídeo salvo na galeria."
-            btnCancel.text = "Concluir"
-            btnCancel.isEnabled = true
-            btnCancel.setOnClickListener { finish() }
+            txtTitle.text = "Vídeo pronto!"
+            progress.visibility = View.GONE
+            txtPercent.visibility = View.GONE
+            btnCancel.visibility = View.GONE
+            btnShare.visibility = View.VISIBLE
+            btnViewVideo.visibility = View.VISIBLE
+            btnDone.visibility = View.VISIBLE
+            showShareOptions()
         } catch (e: CancellationException) {
             txtStatus.text = "Exportação cancelada."
             txtPercent.text = "Cancelado"
@@ -201,6 +224,24 @@ class ExportActivity : AppCompatActivity() {
         btnCancel.text = "Cancelando…"
         txtStatus.text = "Interrompendo a exportação…"
         FFmpegRunner.cancelCurrent()
+    }
+
+    private fun showShareOptions() {
+        val uri = exportedUri ?: return
+        ShareHelper.show(this, uri, exportedMime, "Vídeo pronto! Compartilhar em:")
+    }
+
+    private fun openExportedVideo() {
+        val uri = exportedUri ?: return
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, exportedMime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(viewIntent, "Ver vídeo salvo na galeria"))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Não encontrei um app para reproduzir este vídeo.", Toast.LENGTH_LONG).show()
+        }
     }
 
     override fun onDestroy() {
