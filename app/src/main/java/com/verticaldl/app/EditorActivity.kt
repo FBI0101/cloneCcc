@@ -11,6 +11,7 @@ import android.view.View
 import android.view.MotionEvent
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RadioGroup
@@ -74,6 +75,7 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var txtStatus: TextView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var btnExportar: MaterialButton
+    private lateinit var btnTemplates: MaterialButton
     private lateinit var spinnerFormato: Spinner
     private lateinit var spinnerRecorte: Spinner
     private lateinit var spinnerFiltro: Spinner
@@ -96,8 +98,10 @@ class EditorActivity : AppCompatActivity() {
     private var hasAudio = true
     private var outputFormat = OutputFormat.VERTICAL_9_16
     private var crop = RectF(0f, 0f, 1f, 1f)
+    private var cropPresetIndex = 0
     private var backgroundMode = Fundo.COR
     private var backgroundColor = Color.BLACK
+    private var templatePhotoFile: File? = null
     private var textColor = Color.WHITE
     private var selectedPreset = Preset.ORIGINAL
     private var outputResolution = OutputResolution.RAPIDA_720
@@ -110,6 +114,11 @@ class EditorActivity : AppCompatActivity() {
     private var busy = false
     private var photoLoading = false
     private var photoLoadId = 0
+    private var applyingTemplate = false
+    private var formatSpinnerListener: AdapterView.OnItemSelectedListener? = null
+    private var cropSpinnerListener: AdapterView.OnItemSelectedListener? = null
+    private var filterSpinnerListener: AdapterView.OnItemSelectedListener? = null
+    private var resolutionSpinnerListener: AdapterView.OnItemSelectedListener? = null
 
     private val pickBackground = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) {
@@ -117,6 +126,7 @@ class EditorActivity : AppCompatActivity() {
         } else {
             val photoAlreadySelected = rgTipoFundo.checkedRadioButtonId == R.id.rbFundoFoto
             backgroundUri = uri
+            templatePhotoFile = null
             backgroundMode = Fundo.IMAGEM
             rgTipoFundo.check(R.id.rbFundoFoto)
             if (photoAlreadySelected) loadBackgroundForFormat(uri)
@@ -139,6 +149,7 @@ class EditorActivity : AppCompatActivity() {
         txtProjectTitle.text = videoTitle.take(36)
         edtTexto.setText(videoTitle)
         btnExportar.isEnabled = false
+        btnTemplates.isEnabled = false
 
         setupFormatos()
         setupPaleta()
@@ -155,6 +166,7 @@ class EditorActivity : AppCompatActivity() {
                 if (sourceFrame == null) error("Não consegui ler um quadro do vídeo.")
                 aplicarRecorteSelecionado(spinnerRecorte.selectedItemPosition)
                 btnExportar.isEnabled = true
+                btnTemplates.isEnabled = true
                 status("")
                 atualizarPrevia()
             } catch (e: Exception) {
@@ -169,6 +181,7 @@ class EditorActivity : AppCompatActivity() {
         txtStatus = findViewById(R.id.txtStatus)
         progress = findViewById(R.id.progressExport)
         btnExportar = findViewById(R.id.btnExportar)
+        btnTemplates = findViewById(R.id.btnTemplates)
         spinnerFormato = findViewById(R.id.spinnerFormato)
         spinnerRecorte = findViewById(R.id.spinnerRecorte)
         edtTexto = findViewById(R.id.edtTexto)
@@ -202,22 +215,30 @@ class EditorActivity : AppCompatActivity() {
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         spinnerResolucao.setSelection(0)
 
-        spinnerFormato.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        formatSpinnerListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (applyingTemplate) return
                 val formats = OutputFormat.values()
                 if (position !in formats.indices) return
                 outputFormat = formats[position]
                 val uri = backgroundUri
-                if (backgroundMode == Fundo.IMAGEM && uri != null) loadBackgroundForFormat(uri)
-                else atualizarPrevia()
+                when {
+                    backgroundMode != Fundo.IMAGEM -> atualizarPrevia()
+                    uri != null -> loadBackgroundForFormat(uri)
+                    templatePhotoFile != null -> loadBackgroundFromTemplate(templatePhotoFile!!)
+                    else -> atualizarPrevia()
+                }
             }
         }
+        spinnerFormato.onItemSelectedListener = formatSpinnerListener
 
-        spinnerRecorte.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        cropSpinnerListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (applyingTemplate) return
                 val option = cropOptions.getOrNull(position) ?: return
+                cropPresetIndex = position
                 if (option.manual && sourceFrame != null) abrirRecorteLivre()
                 else {
                     aplicarRecorteSelecionado(position)
@@ -225,20 +246,25 @@ class EditorActivity : AppCompatActivity() {
                 }
             }
         }
-        spinnerFiltro.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        spinnerRecorte.onItemSelectedListener = cropSpinnerListener
+        filterSpinnerListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (applyingTemplate) return
                 selectedPreset = Preset.values().getOrElse(position) { Preset.ORIGINAL }
                 atualizarPrevia()
             }
         }
-        spinnerResolucao.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+        spinnerFiltro.onItemSelectedListener = filterSpinnerListener
+        resolutionSpinnerListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (applyingTemplate) return
                 outputResolution = OutputResolution.values().getOrElse(position) { OutputResolution.RAPIDA_720 }
                 findViewById<TextView>(R.id.txtNotaResolucao).text = outputResolution.note
             }
         }
+        spinnerResolucao.onItemSelectedListener = resolutionSpinnerListener
     }
 
     private fun setupPaleta() {
@@ -275,17 +301,23 @@ class EditorActivity : AppCompatActivity() {
     private fun setupEventos() {
         findViewById<MaterialButton>(R.id.btnFecharEditor).setOnClickListener { finish() }
         btnExportar.setOnClickListener { exportar() }
+        btnTemplates.setOnClickListener { abrirTemplates() }
         btnEscolherFoto.setOnClickListener { abrirSeletorDeFoto() }
         findViewById<MaterialButton>(R.id.btnRecorteLivre).setOnClickListener { abrirRecorteLivre() }
 
         rgTipoFundo.setOnCheckedChangeListener { _, checkedId ->
+            if (applyingTemplate) return@setOnCheckedChangeListener
             when (checkedId) {
                 R.id.rbFundoFoto -> {
                     backgroundMode = Fundo.IMAGEM
                     btnEscolherFoto.visibility = View.VISIBLE
                     scrollCores.visibility = View.GONE
                     val uri = backgroundUri
-                    if (uri == null) abrirSeletorDeFoto() else loadBackgroundForFormat(uri)
+                    when {
+                        uri != null -> loadBackgroundForFormat(uri)
+                        templatePhotoFile != null -> loadBackgroundFromTemplate(templatePhotoFile!!)
+                        else -> abrirSeletorDeFoto()
+                    }
                 }
                 R.id.rbFundoDesfocado -> {
                     backgroundMode = Fundo.DESFOCADO
@@ -302,27 +334,32 @@ class EditorActivity : AppCompatActivity() {
             }
         }
 
-        edtTexto.doAfterTextChanged { atualizarPrevia() }
+        edtTexto.doAfterTextChanged { if (!applyingTemplate) atualizarPrevia() }
         sldTamanhoTexto.addOnChangeListener { _, value, _ ->
+            if (applyingTemplate) return@addOnChangeListener
             findViewById<TextView>(R.id.txtTamanhoTexto).text = "Tamanho do texto: ${value.toInt()}"
             atualizarPrevia()
         }
         sldNitidez.addOnChangeListener { _, value, _ ->
+            if (applyingTemplate) return@addOnChangeListener
             txtNitidez.text = "Nitidez: ${value.toInt()}%"
             atualizarPrevia()
         }
         val brightness = findViewById<Slider>(R.id.sldBrilho)
         brightness.addOnChangeListener { _, value, _ ->
+            if (applyingTemplate) return@addOnChangeListener
             findViewById<TextView>(R.id.txtBrilho).text = "Brilho: ${value.toInt()}"
             atualizarPrevia()
         }
         val saturation = findViewById<Slider>(R.id.sldSaturacao)
         saturation.addOnChangeListener { _, value, _ ->
+            if (applyingTemplate) return@addOnChangeListener
             findViewById<TextView>(R.id.txtSaturacao).text = "Saturação: ${value.toInt()}%"
             atualizarPrevia()
         }
         val contrast = findViewById<Slider>(R.id.sldContraste)
         contrast.addOnChangeListener { _, value, _ ->
+            if (applyingTemplate) return@addOnChangeListener
             findViewById<TextView>(R.id.txtContraste).text = "Contraste: ${value.toInt()}%"
             atualizarPrevia()
         }
@@ -400,6 +437,8 @@ class EditorActivity : AppCompatActivity() {
             .setNegativeButton("Cancelar", null)
             .setPositiveButton("Aplicar") { _, _ ->
                 crop.set(view.crop)
+                cropPresetIndex = cropOptions.lastIndex
+                setSpinnerSelection(spinnerRecorte, cropPresetIndex, cropSpinnerListener)
                 atualizarPrevia()
             }
             .show()
@@ -437,6 +476,249 @@ class EditorActivity : AppCompatActivity() {
                     photoLoading = false
                     btnExportar.isEnabled = sourceFrame != null && !busy
                 }
+            }
+        }
+    }
+
+    private fun loadBackgroundFromTemplate(file: File) {
+        val requestId = ++photoLoadId
+        photoLoading = true
+        btnExportar.isEnabled = false
+        status("Ajustando a foto do template…")
+        lifecycleScope.launch {
+            try {
+                val bitmap = withContext(Dispatchers.IO) {
+                    VideoLayout.loadCoverImage(file, outputFormat.width, outputFormat.height)
+                }
+                if (requestId != photoLoadId || isFinishing) {
+                    bitmap.recycle()
+                    return@launch
+                }
+                backgroundBitmap?.recycle()
+                backgroundBitmap = bitmap
+                backgroundMode = Fundo.IMAGEM
+                btnEscolherFoto.text = "Trocar foto do fundo"
+                status("")
+                atualizarPrevia()
+            } catch (e: Exception) {
+                status("Não consegui abrir a foto do template: ${e.message?.take(160)}")
+                backgroundMode = Fundo.COR
+                templatePhotoFile = null
+                rgTipoFundo.check(R.id.rbFundoCor)
+            } finally {
+                if (requestId == photoLoadId) {
+                    photoLoading = false
+                    btnExportar.isEnabled = sourceFrame != null && !busy
+                }
+            }
+        }
+    }
+
+    private fun abrirTemplates() {
+        val templates = EditorTemplateStore.list(this)
+        val rows = listOf("＋ Salvar configurações atuais") + templates.map { it.name }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Templates de edição")
+            .setItems(rows.toTypedArray()) { _, index ->
+                if (index == 0) pedirNomeTemplate() else aplicarTemplate(templates[index - 1])
+            }
+            .setNegativeButton("Fechar", null)
+        if (templates.isNotEmpty()) {
+            dialog.setNeutralButton("Excluir") { _, _ -> excluirTemplate(templates) }
+        }
+        dialog.show()
+    }
+
+    private fun pedirNomeTemplate() {
+        val input = EditText(this).apply {
+            hint = "Nome do template"
+            setSingleLine(true)
+            setText("Meu template")
+            selectAll()
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Salvar configurações")
+            .setMessage("Formato, recorte, nitidez, fundo e texto serão guardados neste aparelho.")
+            .setView(input)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar") { _, _ ->
+                val name = input.text?.toString()?.trim().orEmpty().take(40)
+                if (name.isBlank()) toast("Digite um nome para o template") else salvarTemplate(name)
+            }
+            .show()
+    }
+
+    private fun salvarTemplate(name: String) {
+        if (photoLoading) return toast("Aguarde a foto de fundo terminar de carregar")
+        val template = EditorTemplate(
+            name = name,
+            outputFormat = outputFormat.name,
+            cropPresetIndex = cropPresetIndex,
+            cropLeft = crop.left,
+            cropTop = crop.top,
+            cropRight = crop.right,
+            cropBottom = crop.bottom,
+            preset = selectedPreset.name,
+            sharpness = sldNitidez.value,
+            brightnessSlider = findViewById<Slider>(R.id.sldBrilho).value,
+            saturationSlider = findViewById<Slider>(R.id.sldSaturacao).value,
+            contrastSlider = findViewById<Slider>(R.id.sldContraste).value,
+            resolution = outputResolution.name,
+            backgroundMode = backgroundMode.name,
+            backgroundColor = backgroundColor,
+            titleText = edtTexto.text?.toString().orEmpty(),
+            titleSize = sldTamanhoTexto.value,
+            textColor = textColor,
+            titlePosX = titlePosX,
+            titlePosY = titlePosY,
+        )
+        val photoUri = backgroundUri
+        val sourcePhotoFile = templatePhotoFile
+        btnTemplates.isEnabled = false
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    EditorTemplateStore.save(applicationContext, template, photoUri, sourcePhotoFile)
+                }
+                val count = EditorTemplateStore.list(this@EditorActivity).size
+                btnTemplates.text = "Meus templates ($count) · salvar/aplicar"
+                toast("Template ‘$name’ salvo neste aparelho")
+            } catch (e: Exception) {
+                toast("Não consegui salvar o template: ${e.message?.take(140)}")
+            } finally {
+                btnTemplates.isEnabled = sourceFrame != null && !photoLoading
+            }
+        }
+    }
+
+    private fun excluirTemplate(templates: List<EditorTemplate>) {
+        AlertDialog.Builder(this)
+            .setTitle("Excluir template")
+            .setItems(templates.map { it.name }.toTypedArray()) { _, index ->
+                val template = templates[index]
+                AlertDialog.Builder(this)
+                    .setMessage("Excluir ‘${template.name}’? Esta ação não pode ser desfeita.")
+                    .setNegativeButton("Cancelar", null)
+                    .setPositiveButton("Excluir") { _, _ ->
+                        lifecycleScope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { EditorTemplateStore.delete(applicationContext, template) }
+                                val count = EditorTemplateStore.list(this@EditorActivity).size
+                                btnTemplates.text = "Meus templates ($count) · salvar/aplicar"
+                                toast("Template excluído")
+                            } catch (e: Exception) {
+                                toast("Não consegui excluir o template: ${e.message?.take(120)}")
+                            }
+                        }
+                    }
+                    .show()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun setSpinnerSelection(
+        spinner: Spinner,
+        position: Int,
+        listener: AdapterView.OnItemSelectedListener?,
+    ) {
+        spinner.onItemSelectedListener = null
+        spinner.setSelection(position.coerceIn(0, (spinner.count - 1).coerceAtLeast(0)), false)
+        spinner.onItemSelectedListener = listener
+    }
+
+    private fun aplicarTemplate(template: EditorTemplate) {
+        val format = runCatching { OutputFormat.valueOf(template.outputFormat) }
+            .getOrDefault(OutputFormat.VERTICAL_9_16)
+        val savedMode = runCatching { Fundo.valueOf(template.backgroundMode) }.getOrDefault(Fundo.COR)
+        val mode = if (savedMode == Fundo.TRANSPARENTE) Fundo.COR else savedMode
+        val photoFile = if (mode == Fundo.IMAGEM) EditorTemplateStore.photoFile(this, template) else null
+        if (mode == Fundo.IMAGEM && photoFile == null) {
+            toast("A foto deste template não está disponível. Reescolha a foto do fundo.")
+            return
+        }
+
+        btnTemplates.isEnabled = false
+        lifecycleScope.launch {
+            var nextBackground: Bitmap? = null
+            var applied = false
+            try {
+                if (photoFile != null) {
+                    nextBackground = withContext(Dispatchers.IO) {
+                        VideoLayout.loadCoverImage(photoFile, format.width, format.height)
+                    }
+                }
+                applyingTemplate = true
+                outputFormat = format
+                setSpinnerSelection(spinnerFormato, OutputFormat.values().indexOf(format), formatSpinnerListener)
+
+                selectedPreset = runCatching { Preset.valueOf(template.preset) }.getOrDefault(Preset.ORIGINAL)
+                setSpinnerSelection(spinnerFiltro, Preset.values().indexOf(selectedPreset), filterSpinnerListener)
+                outputResolution = runCatching { OutputResolution.valueOf(template.resolution) }
+                    .getOrDefault(OutputResolution.RAPIDA_720)
+                setSpinnerSelection(spinnerResolucao, OutputResolution.values().indexOf(outputResolution), resolutionSpinnerListener)
+
+                cropPresetIndex = template.cropPresetIndex.coerceIn(0, cropOptions.lastIndex)
+                setSpinnerSelection(spinnerRecorte, cropPresetIndex, cropSpinnerListener)
+                if (cropPresetIndex == cropOptions.lastIndex) {
+                    val left = template.cropLeft.coerceIn(0f, 0.99f)
+                    val top = template.cropTop.coerceIn(0f, 0.99f)
+                    crop.set(
+                        left,
+                        top,
+                        template.cropRight.coerceIn(left + 0.01f, 1f),
+                        template.cropBottom.coerceIn(top + 0.01f, 1f),
+                    )
+                } else {
+                    aplicarRecorteSelecionado(cropPresetIndex)
+                }
+
+                sldNitidez.value = template.sharpness.coerceIn(sldNitidez.valueFrom, sldNitidez.valueTo)
+                findViewById<Slider>(R.id.sldBrilho).value = template.brightnessSlider.coerceIn(-25f, 25f)
+                findViewById<Slider>(R.id.sldSaturacao).value = template.saturationSlider.coerceIn(0f, 200f)
+                findViewById<Slider>(R.id.sldContraste).value = template.contrastSlider.coerceIn(50f, 150f)
+                sldTamanhoTexto.value = template.titleSize.coerceIn(sldTamanhoTexto.valueFrom, sldTamanhoTexto.valueTo)
+                edtTexto.setText(template.titleText)
+                textColor = template.textColor
+                titlePosX = template.titlePosX.coerceIn(0f, 1f)
+                titlePosY = template.titlePosY.coerceIn(0f, 1f)
+                backgroundColor = template.backgroundColor
+                backgroundMode = mode
+                backgroundUri = null
+                templatePhotoFile = photoFile
+                rgTipoFundo.check(
+                    when (mode) {
+                        Fundo.IMAGEM -> R.id.rbFundoFoto
+                        Fundo.DESFOCADO -> R.id.rbFundoDesfocado
+                        else -> R.id.rbFundoCor
+                    },
+                )
+                btnEscolherFoto.visibility = if (mode == Fundo.IMAGEM) View.VISIBLE else View.GONE
+                btnEscolherFoto.text = if (mode == Fundo.IMAGEM) "Trocar foto do fundo" else "Escolher foto do fundo"
+                scrollCores.visibility = if (mode == Fundo.COR) View.VISIBLE else View.GONE
+
+                backgroundBitmap?.recycle()
+                backgroundBitmap = nextBackground
+                nextBackground = null
+                findViewById<TextView>(R.id.txtNotaResolucao).text = outputResolution.note
+                findViewById<TextView>(R.id.txtTamanhoTexto).text = "Tamanho do texto: ${sldTamanhoTexto.value.toInt()}"
+                txtNitidez.text = "Nitidez: ${sldNitidez.value.toInt()}%"
+                findViewById<TextView>(R.id.txtBrilho).text = "Brilho: ${findViewById<Slider>(R.id.sldBrilho).value.toInt()}"
+                findViewById<TextView>(R.id.txtSaturacao).text = "Saturação: ${findViewById<Slider>(R.id.sldSaturacao).value.toInt()}%"
+                findViewById<TextView>(R.id.txtContraste).text = "Contraste: ${findViewById<Slider>(R.id.sldContraste).value.toInt()}%"
+                pintarPaleta()
+                pintarPaletaTexto()
+                applied = true
+            } catch (e: Exception) {
+                nextBackground?.recycle()
+                toast("Não consegui aplicar o template: ${e.message?.take(140)}")
+            } finally {
+                applyingTemplate = false
+                btnTemplates.isEnabled = sourceFrame != null && !photoLoading
+            }
+            if (applied) {
+                atualizarPrevia()
+                toast("Template ‘${template.name}’ aplicado")
             }
         }
     }

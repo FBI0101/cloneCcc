@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.net.Uri
+import java.io.File
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -223,6 +224,24 @@ object VideoLayout {
             val ih = info.size.height
             val s = max(w.toFloat() / iw, h.toFloat() / ih)
             if (s < 1f) d.setTargetSize(ceil(iw * s).toInt().coerceAtLeast(1), ceil(ih * s).toInt().coerceAtLeast(1))
+        }
+        val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawCover(Canvas(out), src, w, h, Paint(Paint.FILTER_BITMAP_FLAG))
+        src.recycle()
+        return out
+    }
+
+    /** Carrega a foto privada de um template e refaz o corte para o formato escolhido. */
+    fun loadCoverImage(file: File, w: Int = OUT_W, h: Int = OUT_H): Bitmap {
+        val src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            val scale = max(w.toFloat() / info.size.width, h.toFloat() / info.size.height)
+            if (scale < 1f) {
+                decoder.setTargetSize(
+                    ceil(info.size.width * scale).toInt().coerceAtLeast(1),
+                    ceil(info.size.height * scale).toInt().coerceAtLeast(1),
+                )
+            }
         }
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         drawCover(Canvas(out), src, w, h, Paint(Paint.FILTER_BITMAP_FLAG))
