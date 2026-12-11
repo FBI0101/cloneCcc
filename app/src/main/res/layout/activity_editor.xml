@@ -105,6 +105,13 @@
                 android:layout_height="48dp"
                 android:layout_marginTop="3dp"
                 android:backgroundTint="#12C7D8" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRecorteLivre"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:text="Ajustar recorte livre"
+                android:textColor="#80EAF2" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -155,37 +162,17 @@
                 android:textColor="#B6B5BE"
                 android:textSize="12sp" />
 
-            <RadioGroup
-                android:id="@+id/rgCorTexto"
+            <HorizontalScrollView
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:orientation="horizontal">
-
-                <RadioButton
-                    android:id="@+id/rbTextoBranco"
+                android:layout_height="50dp"
+                android:scrollbars="none">
+                <LinearLayout
+                    android:id="@+id/paletaTexto"
                     android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="#12C7D8"
-                    android:checked="true"
-                    android:text="Branco"
-                    android:textColor="#F5F4F7" />
-
-                <RadioButton
-                    android:id="@+id/rbTextoPreto"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="#12C7D8"
-                    android:text="Preto"
-                    android:textColor="#F5F4F7" />
-
-                <RadioButton
-                    android:id="@+id/rbTextoAmarelo"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:buttonTint="#12C7D8"
-                    android:text="Amarelo"
-                    android:textColor="#F5F4F7" />
-            </RadioGroup>
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal" />
+            </HorizontalScrollView>
 
             <TextView
                 android:id="@+id/txtNitidez"
@@ -204,6 +191,39 @@
                 android:value="0"
                 android:valueFrom="0"
                 android:valueTo="100" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Filtros e ajustes"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <Spinner
+                android:id="@+id/spinnerFiltro"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:backgroundTint="#12C7D8" />
+
+            <TextView android:id="@+id/txtBrilho" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Brilho: 0" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldBrilho" android:layout_width="match_parent" android:layout_height="40dp" android:value="0" android:valueFrom="-25" android:valueTo="25" />
+            <TextView android:id="@+id/txtSaturacao" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Saturação: 100%" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldSaturacao" android:layout_width="match_parent" android:layout_height="40dp" android:value="100" android:valueFrom="0" android:valueTo="200" />
+            <TextView android:id="@+id/txtContraste" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Contraste: 100%" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldContraste" android:layout_width="match_parent" android:layout_height="40dp" android:value="100" android:valueFrom="50" android:valueTo="150" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Resolução de exportação"
+                android:textColor="#F5F4F7"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+            <Spinner android:id="@+id/spinnerResolucao" android:layout_width="match_parent" android:layout_height="48dp" android:backgroundTint="#12C7D8" />
+            <TextView android:id="@+id/txtNotaResolucao" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="A resolução rápida reduz o tempo de exportação." android:textColor="#B6B5BE" android:textSize="12sp" />
 
             <TextView
                 android:layout_width="match_parent"
@@ -227,6 +247,15 @@
                     android:buttonTint="#12C7D8"
                     android:checked="true"
                     android:text="Cor"
+                    android:textColor="#F5F4F7" />
+
+                <RadioButton
+                    android:id="@+id/rbFundoDesfocado"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="12dp"
+                    android:buttonTint="#12C7D8"
+                    android:text="Desfocado"
                     android:textColor="#F5F4F7" />
 
                 <RadioButton
@@ -263,6 +292,15 @@
                 android:textColor="#80EAF2"
                 android:visibility="gone"
                 app:strokeColor="#437E83" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnCanalWhatsApp"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:text="Siga o canal Vertical DL no WhatsApp"
+                android:textColor="#80EAF2" />
 
             <com.google.android.material.progressindicator.LinearProgressIndicator
                 android:id="@+id/progressExport"

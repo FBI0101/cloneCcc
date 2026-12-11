@@ -46,8 +46,23 @@
 
         <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
+            android:layout_height="148dp"
+            android:layout_marginTop="20dp"
+            app:cardBackgroundColor="#101013"
+            app:cardCornerRadius="18dp"
+            app:cardElevation="1dp">
+            <ImageView
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="Ilustração do editor de vídeo Vertical DL"
+                android:scaleType="centerCrop"
+                android:src="@drawable/verticaldl_editor_art" />
+        </com.google.android.material.card.MaterialCardView>
+
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
+            android:layout_marginTop="20dp"
             app:cardBackgroundColor="#FFFFFF"
             app:cardCornerRadius="22dp"
             app:cardElevation="2dp"

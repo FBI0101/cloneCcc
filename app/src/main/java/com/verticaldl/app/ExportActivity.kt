@@ -33,6 +33,12 @@ class ExportActivity : AppCompatActivity() {
         const val EXTRA_BACKGROUND_MODE = "export_background_mode"
         const val EXTRA_BACKGROUND_COLOR = "export_background_color"
         const val EXTRA_BACKGROUND_PATH = "export_background_path"
+        const val EXTRA_BRIGHTNESS = "export_brightness"
+        const val EXTRA_CONTRAST = "export_contrast"
+        const val EXTRA_SATURATION = "export_saturation"
+        const val EXTRA_PRESET = "export_preset"
+        const val EXTRA_TEXT_COLOR = "export_custom_text_color"
+        const val EXTRA_RESOLUTION = "export_resolution"
     }
 
     private lateinit var txtStatus: TextView
@@ -75,6 +81,11 @@ class ExportActivity : AppCompatActivity() {
                 intent.getFloatExtra(EXTRA_CROP_BOTTOM, 1f),
             )
             val sharpness = intent.getFloatExtra(EXTRA_SHARPNESS, 0f).coerceIn(0f, 1f)
+            val brightness = intent.getFloatExtra(EXTRA_BRIGHTNESS, 0f).coerceIn(-0.25f, 0.25f)
+            val contrast = intent.getFloatExtra(EXTRA_CONTRAST, 1f).coerceIn(0.5f, 1.5f)
+            val saturation = intent.getFloatExtra(EXTRA_SATURATION, 1f).coerceIn(0f, 2f)
+            val preset = runCatching { Preset.valueOf(intent.getStringExtra(EXTRA_PRESET).orEmpty()) }.getOrDefault(Preset.ORIGINAL)
+            val resolution = runCatching { OutputResolution.valueOf(intent.getStringExtra(EXTRA_RESOLUTION).orEmpty()) }.getOrDefault(OutputResolution.RAPIDA_720)
             val color = intent.getIntExtra(EXTRA_BACKGROUND_COLOR, android.graphics.Color.BLACK)
             val bgPath = intent.getStringExtra(EXTRA_BACKGROUND_PATH).orEmpty()
 
@@ -94,7 +105,7 @@ class ExportActivity : AppCompatActivity() {
             info.frames.forEach { it.recycle() }
             if (userCancelled) throw CancellationException("Exportação cancelada")
 
-            val effects = Ajustes(nitidez = sharpness, crop = crop)
+            val effects = Ajustes(preset = preset, brilho = brightness, contraste = contrast, saturacao = saturation, nitidez = sharpness, crop = crop)
             val (croppedWidth, croppedHeight) = Effects.croppedSize(srcWidth, srcHeight, effects)
             val titleColor = runCatching {
                 CorTitulo.valueOf(intent.getStringExtra(EXTRA_TITLE_COLOR).orEmpty())
@@ -106,15 +117,17 @@ class ExportActivity : AppCompatActivity() {
                 size = intent.getFloatExtra(EXTRA_TITLE_SIZE, 64f),
                 posY = 0.06f,
                 cor = titleColor,
+                customColor = intent.getIntExtra(EXTRA_TEXT_COLOR, titleColor.texto),
             )
             val config = LayoutConfig(
                 fundo = backgroundMode,
                 cor = color,
                 imagem = backgroundBitmap,
                 formato = format,
+                resolution = resolution,
             )
 
-            txtStatus.text = "Exportando em ${format.label}…"
+            txtStatus.text = "Exportando em ${resolution.label} · ${format.label}…"
             progress.isIndeterminate = false
             progress.setProgressCompat(0, false)
             val outputDir = File(cacheDir, "exports/${System.currentTimeMillis()}").apply { mkdirs() }
@@ -132,7 +145,7 @@ class ExportActivity : AppCompatActivity() {
                     runOnUiThread {
                         progress.setProgressCompat(value.toInt().coerceIn(0, 100), true)
                         txtPercent.text = "${value.toInt().coerceIn(0, 100)}%"
-                        if (!userCancelled) txtStatus.text = "Exportando em ${format.label}…"
+                        if (!userCancelled) txtStatus.text = "Exportando em ${resolution.label} · ${format.label}…"
                     }
                 },
                 outputDir = outputDir,

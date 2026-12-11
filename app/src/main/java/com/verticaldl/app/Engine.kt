@@ -289,8 +289,8 @@ object Engine {
         // Duração real do resultado (segmentos ativos + velocidade), para a barra de progresso.
         val outMs = (sourceSpanMs / fx.velocidade.coerceAtLeast(0.1f)).toLong()
         val audioOut = hasAudio && !fx.semSom
-        val renderW = if (previewMode) (cfg.formato.width / 2).coerceAtLeast(2) else cfg.formato.width
-        val renderH = if (previewMode) (cfg.formato.height / 2).coerceAtLeast(2) else cfg.formato.height
+        val renderW = if (previewMode) (cfg.formato.width / 2).coerceAtLeast(2) else (cfg.formato.width * cfg.resolution.scale).toInt().coerceAtLeast(2)
+        val renderH = if (previewMode) (cfg.formato.height / 2).coerceAtLeast(2) else (cfg.formato.height * cfg.resolution.scale).toInt().coerceAtLeast(2)
 
         // O PNG do título usa a largura e a escala do formato final.
         val titleBmp = TitleRenderer.render(title, renderW)
@@ -362,6 +362,7 @@ object Engine {
                 srcW, srcH, c, bgIdx, titleIdx, titleY, fx, audioOut,
                 totalDurationMs = sourceSpanMs, outW = renderW, outH = renderH,
                 videoInput = videoInput, audioInput = audioInput, sourceAlreadyFiltered = segments != null,
+                lowResolutionPreview = previewMode,
             )
             val filter = (prefix + composition).joinToString(";")
             val maps = if (audioOut) listOf("-map", "[v]", "-map", "[a]") else listOf("-map", "[v]", "-an")

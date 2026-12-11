@@ -26,6 +26,7 @@ data class TitleConfig(
     val posY: Float = 0.06f,
     val cor: CorTitulo = CorTitulo.BRANCO,
     val caixa: Boolean = false,
+    val customColor: Int? = null,
 )
 
 /**
@@ -47,7 +48,7 @@ object TitleRenderer {
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.textSize = textSize
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-            color = cfg.cor.texto
+            color = cfg.customColor ?: cfg.cor.texto
             // sombra deixa legível em qualquer fundo (exceto texto preto, que fica limpo)
             if (!cfg.caixa && cfg.cor != CorTitulo.PRETO) {
                 setShadowLayer(textSize * 0.10f, 0f, textSize * 0.04f, Color.argb(220, 0, 0, 0))

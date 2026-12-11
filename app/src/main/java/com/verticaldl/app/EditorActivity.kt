@@ -3,6 +3,7 @@ package com.verticaldl.app
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
+import android.net.Uri as AndroidUri
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -15,6 +16,7 @@ import android.widget.RadioGroup
 import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import android.app.AlertDialog
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -37,6 +39,9 @@ class EditorActivity : AppCompatActivity() {
         const val EXTRA_FILE = "file"
         const val EXTRA_TITLE = "title"
 
+        private val TEXT_COLORS = listOf(Color.WHITE, Color.BLACK, Color.YELLOW, Color.RED, Color.rgb(255, 112, 67), Color.rgb(255, 193, 7), Color.GREEN, Color.CYAN, Color.BLUE, Color.MAGENTA, Color.rgb(255, 105, 180))
+        private const val WHATSAPP_CHANNEL = "https://whatsapp.com/channel/0029VbEWYNxFy72JhEeA8q2H"
+
         private val BACKGROUND_COLORS = listOf(
             Color.BLACK,
             Color.WHITE,
@@ -50,7 +55,7 @@ class EditorActivity : AppCompatActivity() {
         )
     }
 
-    private data class CropOption(val label: String, val ratio: Float?)
+    private data class CropOption(val label: String, val ratio: Float?, val manual: Boolean = false)
 
     private val cropOptions = listOf(
         CropOption("Original", null),
@@ -59,6 +64,7 @@ class EditorActivity : AppCompatActivity() {
         CropOption("4:3 · paisagem", 4f / 3f),
         CropOption("9:16 · vertical", 9f / 16f),
         CropOption("16:9 · horizontal", 16f / 9f),
+        CropOption("Livre · arraste para ajustar", null, manual = true),
     )
 
     private lateinit var file: File
@@ -69,6 +75,9 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var btnExportar: MaterialButton
     private lateinit var spinnerFormato: Spinner
     private lateinit var spinnerRecorte: Spinner
+    private lateinit var spinnerFiltro: Spinner
+    private lateinit var spinnerResolucao: Spinner
+    private lateinit var paletaTexto: LinearLayout
     private lateinit var edtTexto: TextInputEditText
     private lateinit var sldTamanhoTexto: Slider
     private lateinit var txtNitidez: TextView
@@ -77,7 +86,6 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var btnEscolherFoto: MaterialButton
     private lateinit var paletaCores: LinearLayout
     private lateinit var scrollCores: View
-    private lateinit var rgCorTexto: RadioGroup
 
     private var sourceFrame: Bitmap? = null
     private var previewBitmap: Bitmap? = null
@@ -89,6 +97,9 @@ class EditorActivity : AppCompatActivity() {
     private var crop = RectF(0f, 0f, 1f, 1f)
     private var backgroundMode = Fundo.COR
     private var backgroundColor = Color.BLACK
+    private var textColor = Color.WHITE
+    private var selectedPreset = Preset.ORIGINAL
+    private var outputResolution = OutputResolution.RAPIDA_720
     private var busy = false
     private var photoLoading = false
     private var photoLoadId = 0
@@ -161,7 +172,9 @@ class EditorActivity : AppCompatActivity() {
         btnEscolherFoto = findViewById(R.id.btnEscolherFoto)
         paletaCores = findViewById(R.id.paletaCores)
         scrollCores = findViewById(R.id.scrollCores)
-        rgCorTexto = findViewById(R.id.rgCorTexto)
+        spinnerFiltro = findViewById(R.id.spinnerFiltro)
+        spinnerResolucao = findViewById(R.id.spinnerResolucao)
+        paletaTexto = findViewById(R.id.paletaTexto)
     }
 
     private fun setupFormatos() {
@@ -176,6 +189,11 @@ class EditorActivity : AppCompatActivity() {
             android.R.layout.simple_spinner_item,
             cropOptions.map { it.label },
         ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        spinnerFiltro.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, Preset.values().map { it.nome })
+            .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        spinnerResolucao.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, OutputResolution.values().map { it.label })
+            .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        spinnerResolucao.setSelection(0)
 
         spinnerFormato.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -192,8 +210,26 @@ class EditorActivity : AppCompatActivity() {
         spinnerRecorte.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                aplicarRecorteSelecionado(position)
+                val option = cropOptions.getOrNull(position) ?: return
+                if (option.manual && sourceFrame != null) abrirRecorteLivre()
+                else {
+                    aplicarRecorteSelecionado(position)
+                    atualizarPrevia()
+                }
+            }
+        }
+        spinnerFiltro.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                selectedPreset = Preset.values().getOrElse(position) { Preset.ORIGINAL }
                 atualizarPrevia()
+            }
+        }
+        spinnerResolucao.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                outputResolution = OutputResolution.values().getOrElse(position) { OutputResolution.RAPIDA_720 }
+                findViewById<TextView>(R.id.txtNotaResolucao).text = outputResolution.note
             }
         }
     }
@@ -217,25 +253,45 @@ class EditorActivity : AppCompatActivity() {
             paletaCores.addView(swatch)
         }
         pintarPaleta()
+        paletaTexto.removeAllViews()
+        TEXT_COLORS.forEachIndexed { index, color ->
+            val swatch = View(this).apply {
+                contentDescription = "Cor de texto ${index + 1}"
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(9) }
+                setOnClickListener { textColor = color; pintarPaletaTexto(); atualizarPrevia() }
+            }
+            paletaTexto.addView(swatch)
+        }
+        pintarPaletaTexto()
     }
 
     private fun setupEventos() {
         findViewById<MaterialButton>(R.id.btnFecharEditor).setOnClickListener { finish() }
         btnExportar.setOnClickListener { exportar() }
         btnEscolherFoto.setOnClickListener { abrirSeletorDeFoto() }
+        findViewById<MaterialButton>(R.id.btnRecorteLivre).setOnClickListener { abrirRecorteLivre() }
 
         rgTipoFundo.setOnCheckedChangeListener { _, checkedId ->
-            if (checkedId == R.id.rbFundoFoto) {
-                backgroundMode = Fundo.IMAGEM
-                btnEscolherFoto.visibility = View.VISIBLE
-                scrollCores.visibility = View.GONE
-                val uri = backgroundUri
-                if (uri == null) abrirSeletorDeFoto() else loadBackgroundForFormat(uri)
-            } else {
-                backgroundMode = Fundo.COR
-                btnEscolherFoto.visibility = View.GONE
-                scrollCores.visibility = View.VISIBLE
-                atualizarPrevia()
+            when (checkedId) {
+                R.id.rbFundoFoto -> {
+                    backgroundMode = Fundo.IMAGEM
+                    btnEscolherFoto.visibility = View.VISIBLE
+                    scrollCores.visibility = View.GONE
+                    val uri = backgroundUri
+                    if (uri == null) abrirSeletorDeFoto() else loadBackgroundForFormat(uri)
+                }
+                R.id.rbFundoDesfocado -> {
+                    backgroundMode = Fundo.DESFOCADO
+                    btnEscolherFoto.visibility = View.GONE
+                    scrollCores.visibility = View.GONE
+                    atualizarPrevia()
+                }
+                else -> {
+                    backgroundMode = Fundo.COR
+                    btnEscolherFoto.visibility = View.GONE
+                    scrollCores.visibility = View.VISIBLE
+                    atualizarPrevia()
+                }
             }
         }
 
@@ -248,7 +304,25 @@ class EditorActivity : AppCompatActivity() {
             txtNitidez.text = "Nitidez: ${value.toInt()}%"
             atualizarPrevia()
         }
-        rgCorTexto.setOnCheckedChangeListener { _, _ -> atualizarPrevia() }
+        val brightness = findViewById<Slider>(R.id.sldBrilho)
+        brightness.addOnChangeListener { _, value, _ ->
+            findViewById<TextView>(R.id.txtBrilho).text = "Brilho: ${value.toInt()}"
+            atualizarPrevia()
+        }
+        val saturation = findViewById<Slider>(R.id.sldSaturacao)
+        saturation.addOnChangeListener { _, value, _ ->
+            findViewById<TextView>(R.id.txtSaturacao).text = "Saturação: ${value.toInt()}%"
+            atualizarPrevia()
+        }
+        val contrast = findViewById<Slider>(R.id.sldContraste)
+        contrast.addOnChangeListener { _, value, _ ->
+            findViewById<TextView>(R.id.txtContraste).text = "Contraste: ${value.toInt()}%"
+            atualizarPrevia()
+        }
+        findViewById<MaterialButton>(R.id.btnCanalWhatsApp).setOnClickListener {
+            runCatching { startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, AndroidUri.parse(WHATSAPP_CHANNEL))) }
+                .onFailure { toast("Não foi possível abrir o canal do WhatsApp") }
+        }
     }
 
     private fun abrirSeletorDeFoto() {
@@ -272,6 +346,26 @@ class EditorActivity : AppCompatActivity() {
             val top = (1f - height) / 2f
             crop.set(0f, top, 1f, top + height)
         }
+    }
+
+    private fun abrirRecorteLivre() {
+        val frame = sourceFrame ?: return
+        val view = CropView(this).apply {
+            bitmap = frame
+            setCrop(crop)
+            minimumHeight = dp(300)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Recorte livre")
+            .setMessage("Arraste o quadro para mover e os cantos para redimensionar.")
+            .setView(view, dp(12), dp(4), dp(12), dp(4))
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Aplicar") { _, _ ->
+                crop.set(view.crop)
+                atualizarPrevia()
+            }
+            .show()
+            .also { dialog -> dialog.window?.setLayout((resources.displayMetrics.widthPixels * 0.94f).toInt(), dp(480)) }
     }
 
     private fun loadBackgroundForFormat(uri: Uri) {
@@ -323,22 +417,38 @@ class EditorActivity : AppCompatActivity() {
         }
     }
 
+    private fun pintarPaletaTexto() {
+        for (index in 0 until paletaTexto.childCount) {
+            val color = TEXT_COLORS[index]
+            paletaTexto.getChildAt(index).background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(color)
+                setStroke(if (color == textColor) dp(3) else dp(1), if (color == textColor) Color.CYAN else Color.GRAY)
+            }
+        }
+    }
+
     private fun layoutConfig() = LayoutConfig(
         fundo = backgroundMode,
         cor = backgroundColor,
         imagem = backgroundBitmap,
         formato = outputFormat,
+        resolution = outputResolution,
     )
 
     private fun editorEffects() = Ajustes(
+        preset = selectedPreset,
+        brilho = findViewById<Slider>(R.id.sldBrilho).value / 100f,
+        contraste = findViewById<Slider>(R.id.sldContraste).value / 100f,
+        saturacao = findViewById<Slider>(R.id.sldSaturacao).value / 100f,
         nitidez = sldNitidez.value / 100f,
         crop = RectF(crop),
     )
 
     private fun titleConfig(): TitleConfig {
-        val color = when (rgCorTexto.checkedRadioButtonId) {
-            R.id.rbTextoPreto -> CorTitulo.PRETO
-            R.id.rbTextoAmarelo -> CorTitulo.AMARELO
+        val color = when (textColor) {
+            Color.BLACK -> CorTitulo.PRETO
+            Color.YELLOW -> CorTitulo.AMARELO
             else -> CorTitulo.BRANCO
         }
         return TitleConfig(
@@ -347,6 +457,7 @@ class EditorActivity : AppCompatActivity() {
             size = sldTamanhoTexto.value,
             posY = 0.06f,
             cor = color,
+            customColor = textColor,
         )
     }
 
@@ -418,6 +529,12 @@ class EditorActivity : AppCompatActivity() {
                     .putExtra(ExportActivity.EXTRA_CROP_RIGHT, effects.crop.right)
                     .putExtra(ExportActivity.EXTRA_CROP_BOTTOM, effects.crop.bottom)
                     .putExtra(ExportActivity.EXTRA_SHARPNESS, effects.nitidez)
+                    .putExtra(ExportActivity.EXTRA_BRIGHTNESS, effects.brilho)
+                    .putExtra(ExportActivity.EXTRA_CONTRAST, effects.contraste)
+                    .putExtra(ExportActivity.EXTRA_SATURATION, effects.saturacao)
+                    .putExtra(ExportActivity.EXTRA_PRESET, effects.preset.name)
+                    .putExtra(ExportActivity.EXTRA_TEXT_COLOR, title.customColor ?: Color.WHITE)
+                    .putExtra(ExportActivity.EXTRA_RESOLUTION, outputResolution.name)
                     .putExtra(ExportActivity.EXTRA_BACKGROUND_MODE, backgroundMode.name)
                     .putExtra(ExportActivity.EXTRA_BACKGROUND_COLOR, backgroundColor)
                     .putExtra(ExportActivity.EXTRA_BACKGROUND_PATH, backgroundPath)

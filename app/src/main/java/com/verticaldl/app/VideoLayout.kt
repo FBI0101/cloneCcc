@@ -16,6 +16,13 @@ import kotlin.math.roundToInt
 
 enum class Fundo { COR, DESFOCADO, IMAGEM, TRANSPARENTE }
 
+enum class OutputResolution(val label: String, val scale: Float, val note: String) {
+    RAPIDA_720("Rápida · 720p", 2f / 3f, "Mais rápida e leve"),
+    PADRAO_1080("Padrão · 1080p", 1f, "Equilíbrio entre qualidade e tempo"),
+    UHD_4K("4K · upscale", 2f, "Aumenta a resolução; não recupera detalhes ausentes"),
+    UHD_8K("8K · upscale", 4f, "Aumenta muito o tempo e o arquivo; não recupera detalhes ausentes");
+}
+
 enum class OutputFormat(val label: String, val width: Int, val height: Int) {
     VERTICAL_9_16("9:16 · vertical", 1080, 1920),
     HORIZONTAL_16_9("16:9 · horizontal", 1920, 1080),
@@ -42,6 +49,7 @@ data class LayoutConfig(
     val posX: Float = 0.5f,
     val posY: Float = 0.5f,
     val formato: OutputFormat = OutputFormat.VERTICAL_9_16,
+    val resolution: OutputResolution = OutputResolution.PADRAO_1080,
 )
 
 /**
@@ -88,14 +96,14 @@ object VideoLayout {
         videoInput: String = "[0:v]",
         audioInput: String = "[0:a]",
         sourceAlreadyFiltered: Boolean = false,
+        lowResolutionPreview: Boolean = false,
     ): String {
         // srcW/srcH = tamanho já recortado
         val p = place(srcW, srcH, cfg, outW, outH)
         val size = "${outW}x$outH"
         val parts = mutableListOf<String>()
-        val isLowResolutionPreview = outW < OUT_W || outH < OUT_H
-        val workingW = if (isLowResolutionPreview) outW * 2 else null
-        val workingH = if (isLowResolutionPreview) outH * 2 else null
+        val workingW = if (lowResolutionPreview) outW * 2 else null
+        val workingH = if (lowResolutionPreview) outH * 2 else null
 
         // Efeitos no vídeo original (recorte, espelho, filtros, nitidez, velocidade)
         val videoChain = if (sourceAlreadyFiltered) "null" else Effects.videoChain(fx, workingW, workingH)
