@@ -107,7 +107,7 @@ object Media3FastExporter {
                     .build()
                 videoEffects += OverlayEffect(
                     com.google.common.collect.ImmutableList.of(
-                        BitmapOverlay.createStaticBitmapOverlay(titleBitmap, settings.build()),
+                        BitmapOverlay.createStaticBitmapOverlay(titleBitmap, settings),
                     ),
                 )
             }
