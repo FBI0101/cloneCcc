@@ -47,6 +47,7 @@ class ExportForegroundService : Service() {
         const val EXTRA_URI = "uri"
         const val EXTRA_MIME = "mime"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_BUBBLE_ENABLED = "bubble_enabled"
         private const val CHANNEL_ID = "video_export"
         private const val NOTIFICATION_ID = 4201
         private const val COMPLETION_NOTIFICATION_ID = 4204
@@ -78,24 +79,38 @@ class ExportForegroundService : Service() {
             ACTION_START -> startExport(intent, startId)
             ACTION_CANCEL -> cancelExport()
             ACTION_QUERY -> {
+                restoreLastResult()
                 if (exportJob?.isActive != true && lastFailureMessage != null) {
                     sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).putExtra(EXTRA_STATUS, lastFailureMessage))
-                } else if (exportJob?.isActive != true && lastResultUri != null) {
+                } else if (lastResultUri != null) {
                     sendBroadcast(Intent(BROADCAST_FINISHED).setPackage(packageName).apply {
                         putExtra(EXTRA_URI, lastResultUri)
                         putExtra(EXTRA_MIME, lastResultMime)
                         putExtra(EXTRA_TITLE, lastResultTitle)
+                        putExtra(EXTRA_BUBBLE_ENABLED, bubbleEnabled)
                     })
                 } else sendUpdate()
-                if (exportJob?.isActive != true) stopSelf(startId)
+                if (exportJob?.isActive != true && !bubbleEnabled) stopSelf(startId)
             }
             ACTION_ENABLE_BUBBLE -> {
                 bubbleEnabled = true
-                if (Settings.canDrawOverlays(this)) showBubble() else sendUpdate("Permissão para a bolha não foi autorizada.")
+                if (Settings.canDrawOverlays(this)) {
+                    showBubble()
+                    if (lastResultUri != null && exportJob?.isActive != true) {
+                        bubble?.setCompleted()
+                        updateCompletedNotification(lastResultTitle)
+                    }
+                    sendUpdate()
+                } else sendUpdate("Permissão para a bolha não foi autorizada.")
             }
             ACTION_HIDE_BUBBLE -> {
                 bubbleEnabled = false
                 hideBubble()
+                if (exportJob?.isActive != true) {
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                    stopSelf(startId)
+                }
             }
         }
         return START_NOT_STICKY
@@ -113,7 +128,9 @@ class ExportForegroundService : Service() {
         lastResultTitle = ""
         lastResultMime = "video/mp4"
         lastFailureMessage = null
+        getSharedPreferences("export_result", MODE_PRIVATE).edit().clear().apply()
         isRunning = true
+        bubble?.setProgress(0)
         val startupError = startForegroundSafely()
         if (startupError != null) {
             isRunning = false
@@ -148,11 +165,22 @@ class ExportForegroundService : Service() {
                 lastResultUri = result.uri.toString()
                 lastResultMime = result.mime
                 lastResultTitle = result.title
-                postCompletionNotification(result.title)
+                getSharedPreferences("export_result", MODE_PRIVATE).edit()
+                    .putString("uri", lastResultUri)
+                    .putString("mime", lastResultMime)
+                    .putString("title", lastResultTitle)
+                    .commit()
+                if (bubbleEnabled) {
+                    bubble?.setCompleted()
+                    runCatching { updateCompletedNotification(result.title) }
+                } else {
+                    runCatching { postCompletionNotification(result.title) }
+                }
                 sendBroadcast(Intent(BROADCAST_FINISHED).setPackage(packageName).apply {
                     putExtra(EXTRA_URI, result.uri.toString())
                     putExtra(EXTRA_MIME, result.mime)
                     putExtra(EXTRA_TITLE, result.title)
+                    putExtra(EXTRA_BUBBLE_ENABLED, bubbleEnabled)
                 })
             } catch (e: CancellationException) {
                 currentStatus = "Exportação cancelada."
@@ -163,10 +191,15 @@ class ExportForegroundService : Service() {
                 isRunning = false
                 sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).putExtra(EXTRA_STATUS, currentStatus))
             } finally {
-                hideBubble()
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-                stopSelf()
+                if (lastResultUri != null && bubbleEnabled) {
+                    bubble?.setCompleted()
+                    runCatching { updateCompletedNotification(lastResultTitle) }
+                } else {
+                    hideBubble()
+                    @Suppress("DEPRECATION")
+                    stopForeground(true)
+                    stopSelf()
+                }
             }
         }
     }
@@ -209,6 +242,14 @@ class ExportForegroundService : Service() {
         }
     }
 
+    private fun restoreLastResult() {
+        if (lastResultUri != null) return
+        val prefs = getSharedPreferences("export_result", MODE_PRIVATE)
+        lastResultUri = prefs.getString("uri", null)
+        lastResultMime = prefs.getString("mime", "video/mp4").orEmpty().ifBlank { "video/mp4" }
+        lastResultTitle = prefs.getString("title", "").orEmpty()
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(CHANNEL_ID, "Exportação de vídeo", NotificationManager.IMPORTANCE_LOW).apply {
@@ -220,11 +261,16 @@ class ExportForegroundService : Service() {
     }
 
     private fun notificationContentIntent(): PendingIntent {
-        val open = Intent(this, ExportActivity::class.java).apply {
+        return PendingIntent.getActivity(this, 4202, exportScreenIntent(), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    }
+
+    private fun exportScreenIntent(): Intent = Intent(this, ExportActivity::class.java).apply {
             putExtra(ExportActivity.EXTRA_REOPEN, true)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
-        return PendingIntent.getActivity(this, 4202, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    private fun openExportScreen() {
+        runCatching { startActivity(exportScreenIntent()) }
     }
 
     private fun buildNotification(): Notification {
@@ -259,6 +305,30 @@ class ExportForegroundService : Service() {
                 .setContentIntent(notificationContentIntent())
                 .setAutoCancel(true)
                 .setProgress(0, 0, false)
+                .addAction(android.R.drawable.ic_menu_share, "Compartilhar", notificationContentIntent())
+                .build(),
+        )
+    }
+
+    private fun updateCompletedNotification(title: String) {
+        val closeBubble = PendingIntent.getService(
+            this,
+            4205,
+            Intent(this, ExportForegroundService::class.java).setAction(ACTION_HIDE_BUBBLE),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(
+            NOTIFICATION_ID,
+            NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_menu_save)
+                .setContentTitle("Exportação concluída")
+                .setContentText("${title.take(60)} · toque para abrir as opções de envio")
+                .setContentIntent(notificationContentIntent())
+                .setOnlyAlertOnce(true)
+                .setOngoing(true)
+                .setProgress(0, 0, false)
+                .addAction(android.R.drawable.ic_menu_share, "Compartilhar", notificationContentIntent())
+                .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Fechar bolha", closeBubble)
                 .build(),
         )
     }
@@ -268,14 +338,17 @@ class ExportForegroundService : Service() {
             putExtra(EXTRA_PROGRESS, currentProgress)
             putExtra(EXTRA_STATUS, status ?: currentStatus)
             putExtra("running", isRunning)
+            putExtra(EXTRA_BUBBLE_ENABLED, bubbleEnabled)
         })
     }
 
     private fun showBubble() {
         if (!Settings.canDrawOverlays(this) || bubble != null) return
-        val view = ProgressBubbleView(this, currentProgress) { hideBubble() }
+        val view = ProgressBubbleView(this, currentProgress, ::openExportScreen).apply {
+            if (lastResultUri != null) setCompleted()
+        }
         val params = WindowManager.LayoutParams(
-            dp(64), dp(64),
+            dp(88), dp(104),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
@@ -313,35 +386,39 @@ class ExportForegroundService : Service() {
 private class ProgressBubbleView(
     context: android.content.Context,
     initialProgress: Int,
-    private val onDismiss: () -> Unit,
+    private val onTap: () -> Unit,
 ) : View(context) {
     private val density = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xEE17171D.toInt() }
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF4B4B53.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f * density }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF12C7D8.toInt(); style = Paint.Style.STROKE; strokeWidth = 4f * density; strokeCap = Paint.Cap.ROUND }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE; textAlign = Paint.Align.CENTER; textSize = 14f * density; typeface = android.graphics.Typeface.DEFAULT_BOLD }
+    private val statusText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF9DEBF0.toInt(); textAlign = Paint.Align.CENTER; textSize = 10f * density; typeface = android.graphics.Typeface.DEFAULT_BOLD }
     private var progress = initialProgress.coerceIn(0, 100)
+    private var completed = false
     private var downX = 0f
     private var downY = 0f
 
-    fun setProgress(value: Int) { progress = value.coerceIn(0, 100); postInvalidate() }
+    fun setProgress(value: Int) { completed = false; progress = value.coerceIn(0, 100); postInvalidate() }
+    fun setCompleted() { completed = true; progress = 100; postInvalidate() }
 
     override fun onDraw(canvas: Canvas) {
-        val size = minOf(width, height).toFloat()
+        val size = minOf(width.toFloat(), height.toFloat() - 16f * density).coerceAtLeast(0f)
         val cx = width / 2f
-        val cy = height / 2f
+        val cy = size / 2f
         val radius = size * 0.40f
         canvas.drawCircle(cx, cy, size * 0.49f, fill)
         val bounds = RectF(cx - radius, cy - radius, cx + radius, cy + radius)
         canvas.drawArc(bounds, -90f, 360f, false, track)
         canvas.drawArc(bounds, -90f, 3.6f * progress, false, arc)
-        canvas.drawText(String.format(Locale.US, "%d%%", progress), cx, cy + text.textSize * 0.35f, text)
+        canvas.drawText(if (completed) "✓" else String.format(Locale.US, "%d%%", progress), cx, cy + text.textSize * 0.35f, text)
+        canvas.drawText(if (completed) "Concluído" else "Exportando", cx, height - 2f * density, statusText)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) { downX = event.rawX; downY = event.rawY; return true }
         if (event.actionMasked == MotionEvent.ACTION_UP) {
-            if (kotlin.math.abs(event.rawX - downX) + kotlin.math.abs(event.rawY - downY) < 18f * density) onDismiss()
+            if (kotlin.math.abs(event.rawX - downX) + kotlin.math.abs(event.rawY - downY) < 18f * density) onTap()
             return true
         }
         return true

@@ -74,12 +74,15 @@ class ExportActivity : AppCompatActivity() {
                     txtPercent.text = "$value%"
                     txtStatus.text = intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty()
                     val running = intent.getBooleanExtra("running", true)
+                    bubbleEnabled = intent.getBooleanExtra(ExportForegroundService.EXTRA_BUBBLE_ENABLED, bubbleEnabled)
+                    btnBubble.text = if (bubbleEnabled) "Bolha ativa · toque para ocultar" else "Ativar círculo flutuante (%)"
                     btnCancel.isEnabled = running && !userCancelled
                     btnBackground.visibility = if (running) View.VISIBLE else View.GONE
                 }
                 ExportForegroundService.BROADCAST_FINISHED -> {
                     exportedUri = intent.getStringExtra(ExportForegroundService.EXTRA_URI)?.let(Uri::parse)
                     exportedMime = intent.getStringExtra(ExportForegroundService.EXTRA_MIME).orEmpty().ifBlank { "video/mp4" }
+                    bubbleEnabled = intent.getBooleanExtra(ExportForegroundService.EXTRA_BUBBLE_ENABLED, bubbleEnabled)
                     showFinished()
                 }
                 ExportForegroundService.BROADCAST_FAILED -> showFailure(intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty())
@@ -118,6 +121,14 @@ class ExportActivity : AppCompatActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_REOPEN, false) && receiverRegistered && exportedUri == null) {
+            startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_QUERY))
+        }
+    }
+
     override fun onStart() {
         super.onStart()
         val filter = IntentFilter().apply {
@@ -147,6 +158,7 @@ class ExportActivity : AppCompatActivity() {
         if (bubbleEnabled) {
             bubbleEnabled = false
             btnBubble.text = "Ativar círculo flutuante (%)"
+            if (exportedUri != null) btnBubble.visibility = View.GONE
             startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_HIDE_BUBBLE))
             return
         }
@@ -180,7 +192,8 @@ class ExportActivity : AppCompatActivity() {
         txtPercent.visibility = View.GONE
         btnCancel.visibility = View.GONE
         btnBackground.visibility = View.GONE
-        btnBubble.visibility = View.GONE
+        btnBubble.visibility = if (bubbleEnabled) View.VISIBLE else View.GONE
+        btnBubble.text = if (bubbleEnabled) "Desativar círculo flutuante (%)" else "Ativar círculo flutuante (%)"
         btnShare.visibility = View.VISIBLE
         btnViewVideo.visibility = View.VISIBLE
         btnDone.visibility = View.VISIBLE
