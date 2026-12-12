@@ -241,8 +241,11 @@ class CutsActivity : AppCompatActivity() {
                         },
                         outputDir = partDir,
                     )
-                    Engine.saveToGallery(applicationContext, rendered.file, partTitle)
-                    partDir.deleteRecursively()
+                    statusText.text = "Salvando clipe $partNumber de $total na galeria…"
+                    withContext(Dispatchers.IO) {
+                        Engine.saveToGallery(applicationContext, rendered.file, partTitle)
+                        partDir.deleteRecursively()
+                    }
                 }
                 statusText.text = "$total vídeos criados e salvos na galeria${if (usedWhisperSuggestions) " com sugestões locais" else ""}. Os títulos incluem o nome do vídeo e o número de cada parte."
                 progress.setProgressCompat(100, true)
@@ -253,7 +256,7 @@ class CutsActivity : AppCompatActivity() {
                 toast("Falha ao gerar os cortes")
             } finally {
                 background?.recycle()
-                batchDir?.deleteRecursively()
+                withContext(Dispatchers.IO) { batchDir?.deleteRecursively() }
                 setBusy(false)
             }
         }
