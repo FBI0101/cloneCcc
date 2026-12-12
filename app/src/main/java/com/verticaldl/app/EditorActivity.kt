@@ -31,8 +31,11 @@ import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.slider.Slider
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.ArrayDeque
 import java.io.File
 
 /** Editor enxuto: recorte, formato de saída, texto, nitidez e fundo. */
@@ -86,6 +89,10 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var edtTexto: TextInputEditText
     private lateinit var timeline: TimelineStripView
     private lateinit var txtTimelinePosition: TextView
+    private lateinit var spinnerTransicaoTimeline: Spinner
+    private lateinit var sldDuracaoTransicao: Slider
+    private lateinit var txtDuracaoTransicao: TextView
+    private lateinit var txtTransicaoTimelineHint: TextView
     private lateinit var sldTamanhoTexto: Slider
     private lateinit var txtNitidez: TextView
     private lateinit var sldNitidez: Slider
@@ -95,8 +102,13 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var scrollCores: View
 
     private var sourceFrame: Bitmap? = null
+    private var seekPreviewFrame: Bitmap? = null
+    private var seekPreviewJob: Job? = null
+    private var seekPreviewRequestId = 0
     private var timelineFrames: List<Bitmap> = emptyList()
     private val timelineSegments = mutableListOf<TimelineSegment>()
+    private val undoTimeline = ArrayDeque<List<TimelineSegment>>()
+    private val redoTimeline = ArrayDeque<List<TimelineSegment>>()
     private var selectedSegmentId: Long? = null
     private var timelineEdited = false
     private var nextSegmentId = 2L
@@ -125,11 +137,13 @@ class EditorActivity : AppCompatActivity() {
     private var photoLoading = false
     private var photoLoadId = 0
     private var applyingTemplate = false
+    private var applyingTimelineControls = false
     private var formatSpinnerListener: AdapterView.OnItemSelectedListener? = null
     private var cropSpinnerListener: AdapterView.OnItemSelectedListener? = null
     private var filterSpinnerListener: AdapterView.OnItemSelectedListener? = null
     private var resolutionSpinnerListener: AdapterView.OnItemSelectedListener? = null
     private var fontSpinnerListener: AdapterView.OnItemSelectedListener? = null
+    private var transitionSpinnerListener: AdapterView.OnItemSelectedListener? = null
 
     private val pickBackground = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) {
@@ -178,6 +192,8 @@ class EditorActivity : AppCompatActivity() {
                 timelineSegments.clear()
                 timelineSegments += TimelineSegment(1L, 0L, durationMs)
                 selectedSegmentId = 1L
+                undoTimeline.clear()
+                redoTimeline.clear()
                 timeline.durationMs = durationMs
                 timeline.frames = timelineFrames
                 updateTimeline()
@@ -185,7 +201,7 @@ class EditorActivity : AppCompatActivity() {
                 btnExportar.isEnabled = true
                 btnTemplates.isEnabled = true
                 status("")
-                atualizarPrevia()
+                seekPreviewAt(0L)
             } catch (e: Exception) {
                 status("Não consegui abrir o vídeo: ${e.message?.take(250)}")
             }
@@ -215,6 +231,10 @@ class EditorActivity : AppCompatActivity() {
         paletaTexto = findViewById(R.id.paletaTexto)
         timeline = findViewById(R.id.timelineEditor)
         txtTimelinePosition = findViewById(R.id.txtTimelinePosition)
+        spinnerTransicaoTimeline = findViewById(R.id.spinnerTransicaoTimeline)
+        sldDuracaoTransicao = findViewById(R.id.sldDuracaoTransicao)
+        txtDuracaoTransicao = findViewById(R.id.txtDuracaoTransicao)
+        txtTransicaoTimelineHint = findViewById(R.id.txtTransicaoTimelineHint)
     }
 
     private fun setupFormatos() {
@@ -234,6 +254,11 @@ class EditorActivity : AppCompatActivity() {
         spinnerResolucao.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, OutputResolution.values().map { it.label })
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         spinnerResolucao.setSelection(0)
+        spinnerTransicaoTimeline.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_item,
+            SegmentTransition.values().map { it.label },
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
 
         spinnerFonte.adapter = object : ArrayAdapter<TitleFont>(this, android.R.layout.simple_spinner_item, TitleFont.values()) {
             private fun fontView(position: Int, recycled: View?): View {
@@ -359,11 +384,47 @@ class EditorActivity : AppCompatActivity() {
             selectedSegmentId = timelineSegments.firstOrNull { timeMs >= it.startMs && timeMs <= it.endMs }?.id
             timeline.selectedSegmentId = selectedSegmentId
             txtTimelinePosition.text = "Ponto: ${formatTime(timeMs)} · ${timelineSegments.size} trecho(s)"
+            seekPreviewAt(timeMs)
+            updateTransitionControls()
+        }
+        timeline.onSegmentSelected = { segment ->
+            selectedSegmentId = segment.id
+            timeline.selectedSegmentId = segment.id
+            updateTransitionControls()
         }
         findViewById<MaterialButton>(R.id.btnTrimAntes).setOnClickListener { trimBeforePlayhead() }
         findViewById<MaterialButton>(R.id.btnTrimDepois).setOnClickListener { trimAfterPlayhead() }
         findViewById<MaterialButton>(R.id.btnSplitTimeline).setOnClickListener { splitAtPlayhead() }
         findViewById<MaterialButton>(R.id.btnRemoveSegment).setOnClickListener { removeSelectedSegment() }
+        findViewById<MaterialButton>(R.id.btnZoomTimelineIn).setOnClickListener { timeline.zoomBy(1.5f) }
+        findViewById<MaterialButton>(R.id.btnZoomTimelineOut).setOnClickListener { timeline.zoomBy(1f / 1.5f) }
+        findViewById<MaterialButton>(R.id.btnUndoTimeline).setOnClickListener { undoTimelineEdit() }
+        findViewById<MaterialButton>(R.id.btnRedoTimeline).setOnClickListener { redoTimelineEdit() }
+
+        transitionSpinnerListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (applyingTimelineControls) return
+                val transition = SegmentTransition.values().getOrElse(position) { SegmentTransition.NONE }
+                setTransitionForSelectedClip(transition, sldDuracaoTransicao.value.toLong())
+            }
+        }
+        spinnerTransicaoTimeline.onItemSelectedListener = transitionSpinnerListener
+        txtDuracaoTransicao.text = "Duração: ${sldDuracaoTransicao.value.toInt()} ms"
+        sldDuracaoTransicao.addOnChangeListener { _, value, fromUser ->
+            txtDuracaoTransicao.text = "Duração: ${value.toInt()} ms"
+            if (fromUser && !applyingTimelineControls) {
+                val transition = SegmentTransition.values().getOrElse(spinnerTransicaoTimeline.selectedItemPosition) { SegmentTransition.NONE }
+                if (transition != SegmentTransition.NONE) setTransitionForSelectedClip(transition, value.toLong(), recordUndo = false)
+            }
+        }
+        sldDuracaoTransicao.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+            override fun onStartTrackingTouch(slider: Slider) {
+                val index = timelineSegments.indexOfFirst { it.id == selectedSegmentId }
+                if (index in 0 until timelineSegments.lastIndex) saveTimelineUndo()
+            }
+            override fun onStopTrackingTouch(slider: Slider) = Unit
+        })
 
         rgTipoFundo.setOnCheckedChangeListener { _, checkedId ->
             if (applyingTemplate) return@setOnCheckedChangeListener
@@ -842,6 +903,91 @@ class EditorActivity : AppCompatActivity() {
         timeline.selectedSegmentId = selectedSegmentId
         timeline.playheadMs = timeline.playheadMs.coerceIn(0L, durationMs)
         txtTimelinePosition.text = "Ponto: ${formatTime(timeline.playheadMs)} · ${timelineSegments.size} trecho(s)"
+        timelineEdited = timelineSegments.size != 1 || timelineSegments.firstOrNull()?.let {
+            it.startMs != 0L || it.endMs != durationMs || it.transitionAfter != SegmentTransition.NONE
+        } == true
+        updateHistoryButtons()
+        updateTransitionControls()
+    }
+
+    private fun saveTimelineUndo() {
+        undoTimeline.addLast(timelineSegments.toList())
+        while (undoTimeline.size > 50) undoTimeline.removeFirst()
+        redoTimeline.clear()
+        updateHistoryButtons()
+    }
+
+    private fun updateHistoryButtons() {
+        findViewById<MaterialButton>(R.id.btnUndoTimeline).isEnabled = undoTimeline.isNotEmpty()
+        findViewById<MaterialButton>(R.id.btnRedoTimeline).isEnabled = redoTimeline.isNotEmpty()
+    }
+
+    private fun undoTimelineEdit() {
+        if (undoTimeline.isEmpty()) return
+        redoTimeline.addLast(timelineSegments.toList())
+        timelineSegments.clear()
+        timelineSegments.addAll(undoTimeline.removeLast())
+        selectedSegmentId = timelineSegments.firstOrNull { it.id == selectedSegmentId }?.id ?: timelineSegments.firstOrNull()?.id
+        updateTimeline()
+        seekPreviewAt(timeline.playheadMs)
+    }
+
+    private fun redoTimelineEdit() {
+        if (redoTimeline.isEmpty()) return
+        undoTimeline.addLast(timelineSegments.toList())
+        timelineSegments.clear()
+        timelineSegments.addAll(redoTimeline.removeLast())
+        selectedSegmentId = timelineSegments.firstOrNull { it.id == selectedSegmentId }?.id ?: timelineSegments.firstOrNull()?.id
+        updateTimeline()
+        seekPreviewAt(timeline.playheadMs)
+    }
+
+    private fun updateTransitionControls() {
+        if (!::spinnerTransicaoTimeline.isInitialized) return
+        val index = timelineSegments.indexOfFirst { it.id == selectedSegmentId }
+        val canApply = index >= 0 && index < timelineSegments.lastIndex
+        spinnerTransicaoTimeline.isEnabled = canApply
+        sldDuracaoTransicao.isEnabled = canApply
+        txtTransicaoTimelineHint.text = if (canApply) {
+            "Transição entre este trecho e o próximo"
+        } else {
+            "Selecione um trecho que tenha outro logo depois para configurar a transição"
+        }
+        applyingTimelineControls = true
+        spinnerTransicaoTimeline.onItemSelectedListener = null
+        if (canApply) {
+            val segment = timelineSegments[index]
+            val transitionIndex = SegmentTransition.values().indexOf(segment.transitionAfter).coerceAtLeast(0)
+            spinnerTransicaoTimeline.setSelection(transitionIndex, false)
+            sldDuracaoTransicao.value = segment.transitionDurationMs.toFloat()
+        } else {
+            spinnerTransicaoTimeline.setSelection(0, false)
+            sldDuracaoTransicao.value = 450f
+        }
+        spinnerTransicaoTimeline.onItemSelectedListener = transitionSpinnerListener
+        txtDuracaoTransicao.text = "Duração: ${sldDuracaoTransicao.value.toInt()} ms"
+        applyingTimelineControls = false
+    }
+
+    private fun setTransitionForSelectedClip(
+        transition: SegmentTransition,
+        durationMs: Long,
+        recordUndo: Boolean = true,
+    ) {
+        val index = timelineSegments.indexOfFirst { it.id == selectedSegmentId }
+        if (index !in 0 until timelineSegments.lastIndex) {
+            updateTransitionControls()
+            return
+        }
+        val old = timelineSegments[index]
+        val updated = old.copy(
+            transitionAfter = transition,
+            transitionDurationMs = durationMs.coerceIn(200L, 1200L),
+        )
+        if (old == updated) return
+        if (recordUndo) saveTimelineUndo()
+        timelineSegments[index] = updated
+        updateTimeline()
     }
 
     private fun formatTime(ms: Long): String {
@@ -857,6 +1003,7 @@ class EditorActivity : AppCompatActivity() {
         }
         if (next.isEmpty()) return toast("O corte apagaria todo o vídeo")
         if (next == timelineSegments) return toast("Mova o ponto da timeline para aparar o início")
+        saveTimelineUndo()
         timelineSegments.clear(); timelineSegments.addAll(next)
         selectedSegmentId = timelineSegments.first().id
         timelineEdited = true
@@ -871,6 +1018,7 @@ class EditorActivity : AppCompatActivity() {
         }
         if (next.isEmpty()) return toast("O corte apagaria todo o vídeo")
         if (next == timelineSegments) return toast("Mova o ponto da timeline para aparar o final")
+        saveTimelineUndo()
         timelineSegments.clear(); timelineSegments.addAll(next)
         selectedSegmentId = timelineSegments.last().id
         timelineEdited = true
@@ -881,12 +1029,19 @@ class EditorActivity : AppCompatActivity() {
         val cut = timeline.playheadMs
         val index = timelineSegments.indexOfFirst { cut > it.startMs + 250L && cut < it.endMs - 250L }
         if (index < 0) return toast("Posicione o marcador dentro de um trecho para dividir")
+        saveTimelineUndo()
         val segment = timelineSegments[index]
-        val left = segment.copy(endMs = cut)
-        val right = TimelineSegment(nextSegmentId++, cut, segment.endMs)
+        val left = segment.copy(endMs = cut, transitionAfter = SegmentTransition.NONE)
+        val right = TimelineSegment(
+            id = nextSegmentId++,
+            startMs = cut,
+            endMs = segment.endMs,
+            transitionAfter = segment.transitionAfter,
+            transitionDurationMs = segment.transitionDurationMs,
+        )
         timelineSegments[index] = left
         timelineSegments.add(index + 1, right)
-        selectedSegmentId = right.id
+        selectedSegmentId = left.id
         timelineEdited = true
         updateTimeline()
         toast("Trecho dividido. Selecione uma parte e toque em Remover parte para excluí-la.")
@@ -896,22 +1051,16 @@ class EditorActivity : AppCompatActivity() {
         if (timelineSegments.size <= 1) return toast("O vídeo precisa manter pelo menos um trecho")
         val index = timelineSegments.indexOfFirst { it.id == selectedSegmentId }
         if (index < 0) return toast("Toque em um trecho da timeline para selecioná-lo")
+        saveTimelineUndo()
         timelineSegments.removeAt(index)
         selectedSegmentId = timelineSegments.getOrNull(index.coerceAtMost(timelineSegments.lastIndex))?.id
         timelineEdited = true
         updateTimeline()
     }
 
-    private fun mergedTimeline(): List<TimelineSegment> {
-        val result = mutableListOf<TimelineSegment>()
-        timelineSegments.sortedBy { it.startMs }.forEach { segment ->
-            val previous = result.lastOrNull()
-            if (previous != null && segment.startMs <= previous.endMs + 40L) {
-                result[result.lastIndex] = previous.copy(endMs = maxOf(previous.endMs, segment.endMs))
-            } else result += segment
-        }
-        return result
-    }
+    private fun mergedTimeline(): List<TimelineSegment> = timelineSegments
+        .sortedBy { it.startMs }
+        .filter { it.endMs - it.startMs >= 100L }
 
     private fun titleConfig(): TitleConfig {
         val color = when (textColor) {
@@ -931,8 +1080,28 @@ class EditorActivity : AppCompatActivity() {
         )
     }
 
-    private fun atualizarPrevia() {
-        val source = sourceFrame ?: return
+    private fun seekPreviewAt(timeMs: Long) {
+        val requestId = ++seekPreviewRequestId
+        seekPreviewJob?.cancel()
+        seekPreviewJob = lifecycleScope.launch {
+            delay(100L)
+            val frame = runCatching {
+                withContext(Dispatchers.IO) { Engine.readFrame(file, timeMs.coerceIn(0L, durationMs)) }
+            }.getOrNull()
+            if (requestId != seekPreviewRequestId || isFinishing) {
+                frame?.recycle()
+                return@launch
+            }
+            if (frame != null) {
+                seekPreviewFrame?.takeIf { it !== sourceFrame && timelineFrames.none { item -> item === it } }?.recycle()
+                seekPreviewFrame = frame
+                atualizarPrevia(frame)
+            }
+        }
+    }
+
+    private fun atualizarPrevia(frame: Bitmap? = seekPreviewFrame ?: sourceFrame) {
+        val source = frame ?: return
         val effects = editorEffects()
         val processed = try {
             Effects.previewFrame(source, effects, maxW = 720, maxH = 720)
@@ -1015,7 +1184,12 @@ class EditorActivity : AppCompatActivity() {
                     .putExtra(ExportActivity.EXTRA_NOISE_REDUCTION, exportEffects.reducaoRuidoDb)
                     .putExtra(ExportActivity.EXTRA_TRIM_START, exportEffects.inicioMs)
                     .putExtra(ExportActivity.EXTRA_TRIM_END, exportEffects.fimMs)
-                    .putExtra(ExportActivity.EXTRA_TIMELINE_SEGMENTS, if (segments.size > 1) segments.joinToString(";") { "${it.startMs}:${it.endMs}" } else "")
+                    .putExtra(
+                        ExportActivity.EXTRA_TIMELINE_SEGMENTS,
+                        if (segments.size > 1) segments.joinToString(";") {
+                            "${it.startMs}:${it.endMs}:${it.transitionAfter.name}:${it.transitionDurationMs}"
+                        } else "",
+                    )
                     .putExtra(ExportActivity.EXTRA_PRESET, effects.preset.name)
                     .putExtra(ExportActivity.EXTRA_TEXT_COLOR, title.customColor ?: Color.WHITE)
                     .putExtra(ExportActivity.EXTRA_RESOLUTION, outputResolution.name)
@@ -1058,7 +1232,10 @@ class EditorActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         photoLoadId++
+        seekPreviewRequestId++
+        seekPreviewJob?.cancel()
         timelineFrames.forEach { if (!it.isRecycled) it.recycle() }
+        seekPreviewFrame?.takeIf { frame -> frame !== sourceFrame && timelineFrames.none { it === frame } }?.let { if (!it.isRecycled) it.recycle() }
         previewBitmap?.recycle()
         backgroundBitmap?.recycle()
     }

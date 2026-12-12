@@ -93,7 +93,13 @@ object ExportWorker {
                 val bounds = value.split(':')
                 val start = bounds.getOrNull(0)?.toLongOrNull() ?: return@mapNotNullIndexed null
                 val end = bounds.getOrNull(1)?.toLongOrNull() ?: return@mapNotNullIndexed null
-                if (end <= start) null else TimelineSegment(index.toLong() + 1L, start, end)
+                if (end <= start) null else TimelineSegment(
+                    id = index.toLong() + 1L,
+                    startMs = start,
+                    endMs = end,
+                    transitionAfter = SegmentTransition.fromName(bounds.getOrNull(2)),
+                    transitionDurationMs = bounds.getOrNull(3)?.toLongOrNull()?.coerceIn(200L, 1200L) ?: 450L,
+                )
             }.takeIf { it.size > 1 }
             val effects = Ajustes(
                 preset = preset,

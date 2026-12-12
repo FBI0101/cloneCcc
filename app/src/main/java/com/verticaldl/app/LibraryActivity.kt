@@ -6,10 +6,13 @@ import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.tabs.TabLayout
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -108,10 +111,50 @@ class LibraryActivity : AppCompatActivity() {
                         .putExtra(EditorActivity.EXTRA_TITLE, video.title))
                 }
             })
+            actions.addView(MaterialButton(this).apply {
+                text = "Excluir"
+                setOnClickListener { confirmarExclusao(video) }
+            }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(8)
+            })
             column.addView(actions)
             card.addView(column)
             listContainer.addView(card)
         }
+    }
+
+    private fun confirmarExclusao(video: LocalVideo) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Excluir vídeo")
+            .setMessage("Excluir permanentemente ‘${video.title}’ do armazenamento privado do app? Esta ação não pode ser desfeita. Cópias já exportadas para a galeria não serão apagadas.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Excluir") { _, _ ->
+                val roots = when (currentCategory) {
+                    VideoCategory.DOWNLOADED -> listOf(
+                        File(filesDir, "VerticalDL/downloads"),
+                        File(cacheDir, "dl"),
+                    )
+                    VideoCategory.EXPORTED -> listOf(File(filesDir, "VerticalDL/exports"))
+                    VideoCategory.CLIPS -> listOf(File(filesDir, "VerticalDL/clips"))
+                }
+                val candidate = runCatching { video.file.canonicalFile }.getOrNull()
+                val isPrivateLibraryFile = candidate != null && roots.any { root ->
+                    val canonicalRoot = runCatching { root.canonicalFile }.getOrNull()
+                    canonicalRoot != null && candidate.path.startsWith(canonicalRoot.path + File.separator)
+                }
+                if (!isPrivateLibraryFile) {
+                    Toast.makeText(this, "Este item não pode ser removido do armazenamento privado do app.", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
+                val deleted = runCatching { candidate!!.delete() }.getOrDefault(false)
+                if (deleted) {
+                    carregarVideos()
+                    Toast.makeText(this, "Vídeo removido da biblioteca do app.", Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(this, "Não foi possível excluir o arquivo.", Toast.LENGTH_LONG).show()
+                }
+            }
+            .show()
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()

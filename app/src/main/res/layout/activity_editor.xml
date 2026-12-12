@@ -55,7 +55,7 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:background="#000000"
-        android:contentDescription="Prévia estática do vídeo editado"
+        android:contentDescription="Prévia do vídeo editado na posição selecionada da timeline"
         android:scaleType="fitCenter" />
 
     <LinearLayout
@@ -128,6 +128,98 @@
                 android:textColor="#FF8A80"
                 android:textSize="12sp" />
         </LinearLayout>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnZoomTimelineOut"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:contentDescription="Diminuir zoom da timeline"
+                android:text="− Zoom"
+                android:textColor="#80EAF2"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnZoomTimelineIn"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:contentDescription="Aumentar zoom da timeline"
+                android:text="+ Zoom"
+                android:textColor="#80EAF2"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnUndoTimeline"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:contentDescription="Desfazer edição da timeline"
+                android:text="Desfazer"
+                android:textColor="#80EAF2"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRedoTimeline"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:contentDescription="Refazer edição da timeline"
+                android:text="Refazer"
+                android:textColor="#80EAF2"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/txtTransicaoTimelineHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingTop="4dp"
+            android:text="Transição após o trecho selecionado"
+            android:textColor="#B6B5BE"
+            android:textSize="12sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <Spinner
+                android:id="@+id/spinnerTransicaoTimeline"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:backgroundTint="#12C7D8" />
+
+            <TextView
+                android:id="@+id/txtDuracaoTransicao"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:paddingStart="8dp"
+                android:text="Duração: 450 ms"
+                android:textColor="#B6B5BE"
+                android:textSize="12sp" />
+        </LinearLayout>
+
+        <com.google.android.material.slider.Slider
+            android:id="@+id/sldDuracaoTransicao"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:stepSize="50"
+            android:value="450"
+            android:valueFrom="200"
+            android:valueTo="1200" />
     </LinearLayout>
 
     <ScrollView

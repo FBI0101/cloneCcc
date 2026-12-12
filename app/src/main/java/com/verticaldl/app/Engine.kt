@@ -248,7 +248,7 @@ object Engine {
             retriever.setDataSource(file.absolutePath)
             retriever.getScaledFrameAtTime(
                 timeMs.coerceAtLeast(0L) * 1000L,
-                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                MediaMetadataRetriever.OPTION_CLOSEST,
                 540,
                 960,
             )
@@ -394,7 +394,35 @@ object Engine {
                 videoInput = videoInput, audioInput = audioInput, sourceAlreadyFiltered = segments != null,
                 lowResolutionPreview = previewMode,
             )
-            val filter = (prefix + composition).joinToString(";")
+            val zoomTransition = if (segments != null && segments.size > 1) {
+                val speed = fx.velocidade.coerceAtLeast(0.1f)
+                var elapsed = 0f
+                val terms = mutableListOf<String>()
+                segments.forEachIndexed { index, segment ->
+                    val segmentSeconds = (segment.endMs - segment.startMs) / 1000f / speed
+                    elapsed += segmentSeconds
+                    if (index < segments.lastIndex && segment.transitionAfter != SegmentTransition.NONE) {
+                        val nextSeconds = (segments[index + 1].endMs - segments[index + 1].startMs) / 1000f / speed
+                        val transitionSeconds = minOf(segment.transitionDurationMs / 1000f / speed, nextSeconds)
+                        if (transitionSeconds > 0f) {
+                            val start = String.format(Locale.US, "%.3f", elapsed)
+                            val end = String.format(Locale.US, "%.3f", elapsed + transitionSeconds)
+                            val progress = "((t-$start)/$transitionSeconds)"
+                            val direction = if (segment.transitionAfter == SegmentTransition.ZOOM_IN) progress else "(1-$progress)"
+                            terms += "0.18*if(gte(t\\,$start)*lt(t\\,$end)\\,$direction\\,0)"
+                        }
+                    }
+                }
+                terms.takeIf { it.isNotEmpty() }?.joinToString("+")?.let { "1+($it)" }
+            } else null
+            val finalComposition = if (zoomTransition == null) composition else {
+                val outputTag = composition.lastIndexOf("[v]")
+                check(outputTag >= 0) { "O filtro de layout não criou a saída de vídeo." }
+                val graph = composition.substring(0, outputTag) + "[prezoom]"
+                graph + ";[prezoom]scale=w='$renderW*($zoomTransition)':h='$renderH*($zoomTransition)':eval=frame," +
+                    "crop=$renderW:$renderH:x='(iw-$renderW)/2':y='(ih-$renderH)/2'[v]"
+            }
+            val filter = (prefix + finalComposition).joinToString(";")
             val maps = if (audioOut) listOf("-map", "[v]", "-map", "[a]") else listOf("-map", "[v]", "-an")
             return args + listOf("-filter_complex", filter) + maps + codec + listOf(out.absolutePath)
         }
