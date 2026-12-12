@@ -23,6 +23,9 @@ import java.util.concurrent.CancellationException
 /** Download (yt-dlp), processamento (FFmpeg) e salvar na galeria. */
 object Engine {
 
+    // Temporário: contorna Media3 enquanto isolamos o crash reportado no teste 1.2.4.
+    private const val FORCE_FFMPEG_EXPORT = true
+
     private val initLock = Mutex()
     private var ready = false
 
@@ -292,7 +295,7 @@ object Engine {
         val renderW = if (previewMode) (cfg.formato.width / 2).coerceAtLeast(2) else (cfg.formato.width * cfg.resolution.scale).toInt().coerceAtLeast(2)
         val renderH = if (previewMode) (cfg.formato.height / 2).coerceAtLeast(2) else (cfg.formato.height * cfg.resolution.scale).toInt().coerceAtLeast(2)
 
-        if (Media3FastExporter.canHandle(cfg, fx, previewMode, segments)) {
+        if (!FORCE_FFMPEG_EXPORT && Media3FastExporter.canHandle(cfg, fx, previewMode, segments)) {
             val acceleratedOutput = File(dir, "vertical.mp4")
             try {
                 Media3FastExporter.export(
