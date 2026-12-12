@@ -40,7 +40,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: VerticalDL-apk
-          path: app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/**/*.apk
 
       # Link fixo para baixar direto no celular:
       # https://github.com/<usuario>/VerticalDL/releases/latest/download/VerticalDL.apk
@@ -50,7 +50,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK="VerticalDL-${GITHUB_REF_NAME}.apk"
-          cp app/build/outputs/apk/debug/app-debug.apk "$APK"
+          cp app/build/outputs/apk/normal/debug/app-normal-debug.apk "$APK"
           V=$(cat app/src/main/assets/yt-dlp.version)
           gh release create "$GITHUB_REF_NAME" "$APK" --latest \
             --title "VerticalDL ${GITHUB_REF_NAME}" \

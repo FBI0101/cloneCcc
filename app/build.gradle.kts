@@ -18,6 +18,20 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    flavorDimensions += "install"
+    productFlavors {
+        create("normal") {
+            dimension = "install"
+            resValue("string", "app_name", "VerticalDL")
+        }
+        create("secondcopy") {
+            dimension = "install"
+            applicationIdSuffix = ".second"
+            versionNameSuffix = "-2"
+            resValue("string", "app_name", "VerticalDL 2")
+        }
+    }
+
     buildTypes {
         release { isMinifyEnabled = false }
     }
