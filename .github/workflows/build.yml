@@ -2,7 +2,7 @@ name: Gerar APK
 
 on:
   push:
-    branches: ["**"]
+    branches: ["**", "!cloud-inputs-*"]
     tags: ["v*"]
   workflow_dispatch:
   # Recompila toda segunda-feira para o APK sempre trazer o yt-dlp mais novo

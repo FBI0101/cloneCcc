@@ -1,4 +1,5 @@
 name: Testar Whisper no GitHub Actions
+run-name: Cloud Whisper ${{ github.event.client_payload.job_id || github.run_id }}
 
 on:
   workflow_dispatch:
@@ -20,12 +21,14 @@ on:
           - "90"
           - "120"
         default: "30"
+  repository_dispatch:
+    types: [cloud_whisper_audio]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
-  group: whisper-cloud-test
+  group: whisper-cloud-test-${{ github.event.client_payload.job_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
@@ -37,19 +40,30 @@ jobs:
       - name: Checkout do workflow e do script
         uses: actions/checkout@v4
 
-      - name: Validar link do YouTube
+      - name: Validar dados do áudio enviado pelo app
+        if: github.event_name == 'repository_dispatch'
         env:
-          YOUTUBE_URL: ${{ inputs.youtube_url }}
+          AUDIO_REF: ${{ github.event.client_payload.audio_ref }}
+          AUDIO_PATH: ${{ github.event.client_payload.audio_path }}
+          CLIP_SECONDS: ${{ github.event.client_payload.clip_duration_seconds }}
+          JOB_ID: ${{ github.event.client_payload.job_id }}
         run: |
           python3 - <<'PY'
-          import os
-          from urllib.parse import urlparse
-          value = os.environ["YOUTUBE_URL"]
-          parsed = urlparse(value)
-          host = (parsed.hostname or "").lower()
-          allowed = host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com", "youtube-nocookie.com"}
-          if parsed.scheme != "https" or not allowed:
-              raise SystemExit("Informe uma URL HTTPS pública do YouTube.")
+          import os, re
+          ref = os.environ.get("AUDIO_REF", "")
+          path = os.environ.get("AUDIO_PATH", "")
+          seconds = os.environ.get("CLIP_SECONDS", "")
+          job_id = os.environ.get("JOB_ID", "")
+          if not re.fullmatch(r"cloud-inputs-[A-Za-z0-9-]{8,80}", ref):
+              raise SystemExit("Referência de áudio inválida.")
+          if not re.fullmatch(r"cloud-audio/[A-Za-z0-9-]{8,80}\.m4a", path):
+              raise SystemExit("Caminho do áudio inválido.")
+          if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", job_id):
+              raise SystemExit("Identificador de envio inválido.")
+          if ref != f"cloud-inputs-{job_id}" or path != f"cloud-audio/{job_id}.m4a":
+              raise SystemExit("Os dados do envio não correspondem.")
+          if seconds not in {"15", "30", "45", "50", "60", "90", "120"}:
+              raise SystemExit("Duração de clipe inválida.")
           PY
 
       - name: Instalar ferramentas de áudio e compilação
@@ -74,12 +88,54 @@ jobs:
             -DGGML_NATIVE=OFF
           cmake --build "$RUNNER_TEMP/whisper-build" --target whisper-cli -j2
 
+      - name: Baixar áudio temporário enviado pelo app
+        id: app_audio
+        if: github.event_name == 'repository_dispatch'
+        env:
+          AUDIO_REF: ${{ github.event.client_payload.audio_ref }}
+          AUDIO_PATH: ${{ github.event.client_payload.audio_path }}
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 --max-filesize 20000000 \
+            --output "$RUNNER_TEMP/input.m4a" \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${AUDIO_REF}/${AUDIO_PATH}"
+          test "$(stat -c%s "$RUNNER_TEMP/input.m4a")" -le 20000000
+          DURATION=$(ffprobe -v error -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/input.m4a")
+          python3 - "$DURATION" <<'PY'
+          import sys
+          duration = float(sys.argv[1])
+          if duration <= 0 or duration > 1800:
+              raise SystemExit("O áudio deve ter até 30 minutos.")
+          PY
+          ffmpeg -hide_banner -loglevel error -y -i "$RUNNER_TEMP/input.m4a" \
+            -vn -ac 1 -ar 16000 -c:a pcm_s16le "$RUNNER_TEMP/audio-16khz-mono.wav"
+          echo "duration=$DURATION" >> "$GITHUB_OUTPUT"
+
+      - name: Validar link do YouTube
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          YOUTUBE_URL: ${{ inputs.youtube_url }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          value = os.environ["YOUTUBE_URL"]
+          parsed = urlparse(value)
+          host = (parsed.hostname or "").lower()
+          allowed = host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com", "youtube-nocookie.com"}
+          if parsed.scheme != "https" or not allowed:
+              raise SystemExit("Informe uma URL HTTPS pública do YouTube.")
+          PY
+
       - name: Preparar Node.js para os desafios do YouTube
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Instalar yt-dlp e baixar somente o áudio
+      - name: Instalar yt-dlp e baixar somente o áudio do YouTube
+        id: youtube_audio
+        if: github.event_name == 'workflow_dispatch'
         env:
           YOUTUBE_URL: ${{ inputs.youtube_url }}
         run: |
@@ -96,6 +152,9 @@ jobs:
           test -n "$SOURCE_AUDIO"
           ffmpeg -hide_banner -loglevel error -y -i "$SOURCE_AUDIO" \
             -vn -ac 1 -ar 16000 -c:a pcm_s16le "$RUNNER_TEMP/audio-16khz-mono.wav"
+          DURATION=$(ffprobe -v error -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/audio-16khz-mono.wav")
+          echo "duration=$DURATION" >> "$GITHUB_OUTPUT"
 
       - name: Baixar o modelo Whisper base
         run: |
@@ -105,27 +164,43 @@ jobs:
 
       - name: Transcrever em português e gerar sugestões
         env:
-          CLIP_SECONDS: ${{ inputs.clip_duration_seconds }}
+          CLIP_SECONDS: ${{ inputs.clip_duration_seconds || github.event.client_payload.clip_duration_seconds || '30' }}
+          DURATION: ${{ steps.app_audio.outputs.duration || steps.youtube_audio.outputs.duration }}
+          JOB_ID: ${{ github.event.client_payload.job_id || 'manual' }}
+          SOURCE_KIND: ${{ github.event_name }}
         run: |
           mkdir -p results
+          test -n "$DURATION"
           "$RUNNER_TEMP/whisper-build/bin/whisper-cli" \
             -m "$RUNNER_TEMP/ggml-base.bin" \
             -f "$RUNNER_TEMP/audio-16khz-mono.wav" \
             -l pt -t 2 -oj -of "$GITHUB_WORKSPACE/results/transcription" -np
-          DURATION=$(ffprobe -v error -show_entries format=duration \
-            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/audio-16khz-mono.wav")
           python3 .github/scripts/whisper_cut_suggestions.py \
             --transcription results/transcription.json \
             --duration-seconds "$DURATION" \
             --clip-seconds "$CLIP_SECONDS" \
             --output results/suggested-cuts.json \
             --report results/README.md
+          printf '\n- Origem: `%s`\n- Envio: `%s`\n' "$SOURCE_KIND" "$JOB_ID" >> results/README.md
           cat results/README.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publicar resultados do teste por 7 dias
         uses: actions/upload-artifact@v4
         with:
-          name: whisper-cloud-test-${{ github.run_number }}
+          name: whisper-cloud-test-${{ github.run_number }}-${{ github.event.client_payload.job_id || 'manual' }}
           path: results/
           if-no-files-found: error
           retention-days: 7
+
+      - name: Apagar a branch temporária do áudio
+        if: always() && github.event_name == 'repository_dispatch'
+        env:
+          AUDIO_REF: ${{ github.event.client_payload.audio_ref }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$AUDIO_REF" =~ ^cloud-inputs-[A-Za-z0-9-]{8,80}$ ]]; then
+            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/git/refs/heads/${AUDIO_REF}" || \
+              echo "A limpeza da branch ${AUDIO_REF} falhou; ela pode ser apagada manualmente."
+          else
+            echo "Branch temporária não reconhecida; nenhuma exclusão executada."
+          fi
