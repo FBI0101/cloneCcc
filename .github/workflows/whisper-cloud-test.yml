@@ -74,6 +74,11 @@ jobs:
             -DGGML_NATIVE=OFF
           cmake --build "$RUNNER_TEMP/whisper-build" --target whisper-cli -j2
 
+      - name: Preparar Node.js para os desafios do YouTube
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Instalar yt-dlp e baixar somente o áudio
         env:
           YOUTUBE_URL: ${{ inputs.youtube_url }}
@@ -83,7 +88,8 @@ jobs:
             https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
           chmod +x "$RUNNER_TEMP/yt-dlp"
           mkdir -p "$RUNNER_TEMP/source"
-          "$RUNNER_TEMP/yt-dlp" --no-playlist --match-filter "duration <= 1800" \
+          "$RUNNER_TEMP/yt-dlp" --js-runtimes node --no-playlist \
+            --match-filter "duration <= 1800" \
             --max-filesize 500M -f "bestaudio/best" \
             -o "$RUNNER_TEMP/source/audio.%(ext)s" "$YOUTUBE_URL"
           SOURCE_AUDIO=$(find "$RUNNER_TEMP/source" -maxdepth 1 -type f ! -name '*.part' | head -n 1)
