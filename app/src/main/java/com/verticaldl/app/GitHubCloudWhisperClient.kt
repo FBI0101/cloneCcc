@@ -92,7 +92,6 @@ internal object GitHubCloudWhisperClient {
         try {
             connection.outputStream.use { output ->
                 val prefix = "{\"message\":\"Temporary Cloud Whisper audio $jobId\",\"branch\":\"$branch\",\"content\":\""
-                val prefix = "{\"message\":\"Temporary Cloud Whisper audio $jobId\",\"branch\":\"$branch\",\"content\":\""
                 output.write(prefix.toByteArray(StandardCharsets.UTF_8))
                 val nonClosing = object : FilterOutputStream(output) {
                     override fun close() { flush() }
