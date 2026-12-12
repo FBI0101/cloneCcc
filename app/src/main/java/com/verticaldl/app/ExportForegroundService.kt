@@ -57,6 +57,7 @@ class ExportForegroundService : Service() {
         @Volatile private var lastResultUri: String? = null
         @Volatile private var lastResultMime = "video/mp4"
         @Volatile private var lastResultTitle = ""
+        @Volatile private var lastFailureMessage: String? = null
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -77,7 +78,9 @@ class ExportForegroundService : Service() {
             ACTION_START -> startExport(intent, startId)
             ACTION_CANCEL -> cancelExport()
             ACTION_QUERY -> {
-                if (exportJob?.isActive != true && lastResultUri != null) {
+                if (exportJob?.isActive != true && lastFailureMessage != null) {
+                    sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).putExtra(EXTRA_STATUS, lastFailureMessage))
+                } else if (exportJob?.isActive != true && lastResultUri != null) {
                     sendBroadcast(Intent(BROADCAST_FINISHED).setPackage(packageName).apply {
                         putExtra(EXTRA_URI, lastResultUri)
                         putExtra(EXTRA_MIME, lastResultMime)
@@ -109,8 +112,18 @@ class ExportForegroundService : Service() {
         lastResultUri = null
         lastResultTitle = ""
         lastResultMime = "video/mp4"
+        lastFailureMessage = null
         isRunning = true
-        ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), foregroundType())
+        val startupError = startForegroundSafely()
+        if (startupError != null) {
+            isRunning = false
+            currentStatus = "Não foi possível iniciar a exportação (${startupError.javaClass.simpleName}): ${startupError.message.orEmpty().take(160)}"
+            lastFailureMessage = currentStatus
+            android.util.Log.e("VerticalDL", currentStatus, startupError)
+            sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).putExtra(EXTRA_STATUS, currentStatus))
+            stopSelf(startId)
+            return
+        }
         exportJob = scope.launch {
             try {
                 val result = ExportWorker.run(
@@ -169,6 +182,31 @@ class ExportForegroundService : Service() {
         Build.VERSION.SDK_INT >= 35 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
         Build.VERSION.SDK_INT >= 29 -> ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         else -> 0
+    }
+
+    private fun startForegroundSafely(): Exception? {
+        val requestedType = foregroundType()
+        return try {
+            ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(), requestedType)
+            null
+        } catch (primary: Exception) {
+            if (Build.VERSION.SDK_INT < 35 || requestedType == ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC) {
+                return primary
+            }
+            try {
+                ServiceCompat.startForeground(
+                    this,
+                    NOTIFICATION_ID,
+                    buildNotification(),
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
+                )
+                android.util.Log.w("VerticalDL", "mediaProcessing recusado; usando dataSync como alternativa.", primary)
+                null
+            } catch (fallback: Exception) {
+                fallback.addSuppressed(primary)
+                fallback
+            }
+        }
     }
 
     private fun createNotificationChannel() {
