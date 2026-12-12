@@ -228,6 +228,20 @@
                 android:textSize="12sp" />
 
             <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:text="Fonte do título"
+                android:textColor="#B6B5BE"
+                android:textSize="12sp" />
+
+            <Spinner
+                android:id="@+id/spinnerFonteTitulo"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:backgroundTint="#12C7D8" />
+
+            <TextView
                 android:id="@+id/txtTamanhoTexto"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

@@ -5,7 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
+import android.content.Context
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -28,6 +28,7 @@ data class TitleConfig(
     val cor: CorTitulo = CorTitulo.BRANCO,
     val caixa: Boolean = false,
     val customColor: Int? = null,
+    val fonte: TitleFont = TitleFont.PADRAO,
 )
 
 /**
@@ -39,7 +40,7 @@ object TitleRenderer {
 
     private const val MARGIN = 60
 
-    fun render(cfg: TitleConfig, width: Int = VideoLayout.OUT_W): Bitmap? {
+    fun render(cfg: TitleConfig, width: Int = VideoLayout.OUT_W, context: Context): Bitmap? {
         val text = cfg.text.trim()
         if (!cfg.show || text.isEmpty()) return null
         val scale = width.toFloat() / VideoLayout.OUT_W
@@ -48,7 +49,7 @@ object TitleRenderer {
 
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.textSize = textSize
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = cfg.fonte.resolve(context)
             color = cfg.customColor ?: cfg.cor.texto
             // sombra deixa legível em qualquer fundo (exceto texto preto, que fica limpo)
             if (!cfg.caixa && cfg.cor != CorTitulo.PRETO) {

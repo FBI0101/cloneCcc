@@ -81,7 +81,7 @@ object Media3FastExporter {
     ) {
         if (cancelRequested) throw CancellationException("Exportação cancelada")
         output.parentFile?.mkdirs()
-        val titleBitmap = TitleRenderer.render(title, outputWidth)
+        val titleBitmap = TitleRenderer.render(title, outputWidth, context)
         try {
             val videoEffects = mutableListOf<androidx.media3.common.Effect>()
             if (fx.temCrop) {

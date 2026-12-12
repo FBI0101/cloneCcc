@@ -3,6 +3,7 @@ package com.verticaldl.app
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.net.Uri as AndroidUri
 import android.content.Intent
 import android.net.Uri
@@ -78,6 +79,7 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var btnTemplates: MaterialButton
     private lateinit var spinnerFormato: Spinner
     private lateinit var spinnerRecorte: Spinner
+    private lateinit var spinnerFonte: Spinner
     private lateinit var spinnerFiltro: Spinner
     private lateinit var spinnerResolucao: Spinner
     private lateinit var paletaTexto: LinearLayout
@@ -110,6 +112,7 @@ class EditorActivity : AppCompatActivity() {
     private var backgroundColor = Color.BLACK
     private var templatePhotoFile: File? = null
     private var textColor = Color.WHITE
+    private var titleFont = TitleFont.PADRAO
     private var selectedPreset = Preset.ORIGINAL
     private var outputResolution = OutputResolution.RAPIDA_720
     private var titlePosX = 0.5f
@@ -126,6 +129,7 @@ class EditorActivity : AppCompatActivity() {
     private var cropSpinnerListener: AdapterView.OnItemSelectedListener? = null
     private var filterSpinnerListener: AdapterView.OnItemSelectedListener? = null
     private var resolutionSpinnerListener: AdapterView.OnItemSelectedListener? = null
+    private var fontSpinnerListener: AdapterView.OnItemSelectedListener? = null
 
     private val pickBackground = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri == null) {
@@ -197,6 +201,7 @@ class EditorActivity : AppCompatActivity() {
         btnTemplates = findViewById(R.id.btnTemplates)
         spinnerFormato = findViewById(R.id.spinnerFormato)
         spinnerRecorte = findViewById(R.id.spinnerRecorte)
+        spinnerFonte = findViewById(R.id.spinnerFonteTitulo)
         edtTexto = findViewById(R.id.edtTexto)
         sldTamanhoTexto = findViewById(R.id.sldTamanhoTexto)
         txtNitidez = findViewById(R.id.txtNitidez)
@@ -229,6 +234,27 @@ class EditorActivity : AppCompatActivity() {
         spinnerResolucao.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, OutputResolution.values().map { it.label })
             .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
         spinnerResolucao.setSelection(0)
+
+        spinnerFonte.adapter = object : ArrayAdapter<TitleFont>(this, android.R.layout.simple_spinner_item, TitleFont.values()) {
+            private fun fontView(position: Int, recycled: View?): View {
+                val font = getItem(position) ?: TitleFont.PADRAO
+                val label = (recycled as? TextView) ?: TextView(this@EditorActivity).apply {
+                    textSize = 16f
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                }
+                label.text = font.label
+                label.typeface = font.resolve(this@EditorActivity)
+                label.setTextColor(Color.WHITE)
+                return label
+            }
+
+            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                fontView(position, convertView)
+
+            override fun getDropDownView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                fontView(position, convertView).apply { setBackgroundColor(0xFF25252D.toInt()) }
+        }
+        spinnerFonte.setSelection(TitleFont.values().indexOf(titleFont), false)
 
         formatSpinnerListener = object : AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -280,6 +306,16 @@ class EditorActivity : AppCompatActivity() {
             }
         }
         spinnerResolucao.onItemSelectedListener = resolutionSpinnerListener
+
+        fontSpinnerListener = object : AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (applyingTemplate) return
+                titleFont = TitleFont.values().getOrElse(position) { TitleFont.PADRAO }
+                atualizarPrevia()
+            }
+        }
+        spinnerFonte.onItemSelectedListener = fontSpinnerListener
     }
 
     private fun setupPaleta() {
@@ -603,6 +639,7 @@ class EditorActivity : AppCompatActivity() {
             textColor = textColor,
             titlePosX = titlePosX,
             titlePosY = titlePosY,
+            titleFont = titleFont.name,
         )
         val photoUri = backgroundUri
         val sourcePhotoFile = templatePhotoFile
@@ -711,6 +748,8 @@ class EditorActivity : AppCompatActivity() {
                 findViewById<Slider>(R.id.sldContraste).value = template.contrastSlider.coerceIn(50f, 150f)
                 sldTamanhoTexto.value = template.titleSize.coerceIn(sldTamanhoTexto.valueFrom, sldTamanhoTexto.valueTo)
                 textColor = template.textColor
+                titleFont = TitleFont.fromName(template.titleFont)
+                setSpinnerSelection(spinnerFonte, TitleFont.values().indexOf(titleFont), fontSpinnerListener)
                 titlePosX = template.titlePosX.coerceIn(0f, 1f)
                 titlePosY = template.titlePosY.coerceIn(0f, 1f)
                 backgroundColor = template.backgroundColor
@@ -888,6 +927,7 @@ class EditorActivity : AppCompatActivity() {
             posX = titlePosX,
             cor = color,
             customColor = textColor,
+            fonte = titleFont,
         )
     }
 
@@ -901,7 +941,7 @@ class EditorActivity : AppCompatActivity() {
             return
         }
         val title = titleConfig()
-        val titleBitmap = TitleRenderer.render(title, outputFormat.width)
+        val titleBitmap = TitleRenderer.render(title, outputFormat.width, this)
         val size = outputFormat.previewSize()
         val next = try {
             VideoLayout.preview(
@@ -957,6 +997,7 @@ class EditorActivity : AppCompatActivity() {
                 val request = Intent(this@EditorActivity, ExportActivity::class.java)
                     .putExtra(ExportActivity.EXTRA_INPUT, file.absolutePath)
                     .putExtra(ExportActivity.EXTRA_TITLE, title.text)
+                    .putExtra(ExportActivity.EXTRA_TITLE_FONT, title.fonte.name)
                     .putExtra(ExportActivity.EXTRA_TITLE_SIZE, title.size)
                     .putExtra(ExportActivity.EXTRA_TITLE_COLOR, title.cor.name)
                     .putExtra(ExportActivity.EXTRA_TITLE_X, title.posX)

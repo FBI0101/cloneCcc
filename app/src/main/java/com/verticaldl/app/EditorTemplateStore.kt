@@ -31,6 +31,7 @@ data class EditorTemplate(
     val textColor: Int,
     val titlePosX: Float,
     val titlePosY: Float,
+    val titleFont: String = TitleFont.PADRAO.name,
 )
 
 /** Persistência offline dos templates e das imagens escolhidas como fundo. */
@@ -129,6 +130,7 @@ object EditorTemplateStore {
         put("textColor", template.textColor)
         put("titlePosX", template.titlePosX.toDouble())
         put("titlePosY", template.titlePosY.toDouble())
+        put("titleFont", template.titleFont)
     }
 
     private fun fromJson(json: JSONObject) = EditorTemplate(
@@ -154,6 +156,7 @@ object EditorTemplateStore {
         textColor = json.optInt("textColor", android.graphics.Color.WHITE),
         titlePosX = json.number("titlePosX", 0.5f).coerceIn(0f, 1f),
         titlePosY = json.number("titlePosY", 0.06f).coerceIn(0f, 1f),
+        titleFont = TitleFont.fromName(json.optString("titleFont")).name,
     )
 
     private fun JSONObject.number(key: String, fallback: Float): Float =

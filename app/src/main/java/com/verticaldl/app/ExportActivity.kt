@@ -22,6 +22,7 @@ class ExportActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_INPUT = "export_input"
         const val EXTRA_TITLE = "export_title"
+        const val EXTRA_TITLE_FONT = "export_title_font"
         const val EXTRA_TITLE_SIZE = "export_title_size"
         const val EXTRA_TITLE_COLOR = "export_title_color"
         const val EXTRA_TITLE_X = "export_title_x"

@@ -75,6 +75,7 @@ object ExportWorker {
                 show = titleText.isNotBlank(),
                 text = titleText,
                 size = request.getFloatExtra(ExportActivity.EXTRA_TITLE_SIZE, 64f),
+                fonte = TitleFont.fromName(request.getStringExtra(ExportActivity.EXTRA_TITLE_FONT)),
                 posY = request.getFloatExtra(ExportActivity.EXTRA_TITLE_Y, 0.06f).coerceIn(0f, 1f),
                 posX = request.getFloatExtra(ExportActivity.EXTRA_TITLE_X, 0.5f).coerceIn(0f, 1f),
                 cor = titleColor,

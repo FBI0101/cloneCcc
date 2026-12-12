@@ -323,7 +323,7 @@ object Engine {
         ensureReady(ctx)
 
         // O PNG do título usa a largura e a escala do formato final.
-        val titleBmp = TitleRenderer.render(title, renderW)
+        val titleBmp = TitleRenderer.render(title, renderW, ctx)
         val titleY = titleBmp?.let { TitleRenderer.y(it.height, title.posY, renderH) }
         val titlePng = titleBmp?.let { bmp ->
             File(dir, "titulo.png").also { f ->
