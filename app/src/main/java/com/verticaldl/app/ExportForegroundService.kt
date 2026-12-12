@@ -29,6 +29,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /** Mantém a exportação viva mesmo quando a Activity sai de primeiro plano. */
 class ExportForegroundService : Service() {
@@ -65,6 +66,7 @@ class ExportForegroundService : Service() {
     private var exportJob: Job? = null
     private var manager: WindowManager? = null
     private var bubble: ProgressBubbleView? = null
+    private var bubbleParams: WindowManager.LayoutParams? = null
     private var bubbleEnabled = false
     private var lastRequest: Intent? = null
 
@@ -344,24 +346,53 @@ class ExportForegroundService : Service() {
 
     private fun showBubble() {
         if (!Settings.canDrawOverlays(this) || bubble != null) return
-        val view = ProgressBubbleView(this, currentProgress, ::openExportScreen).apply {
+        val view = ProgressBubbleView(this, currentProgress, ::moveBubbleBy, ::openExportScreen).apply {
             if (lastResultUri != null) setCompleted()
         }
+        val savedPosition = getSharedPreferences("bubble_position", MODE_PRIVATE)
+        val screen = resources.displayMetrics
+        val maxX = (screen.widthPixels - dp(88)).coerceAtLeast(0)
+        val maxY = (screen.heightPixels - dp(104)).coerceAtLeast(0)
         val params = WindowManager.LayoutParams(
             dp(88), dp(104),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
-        ).apply { gravity = Gravity.TOP or Gravity.END; x = dp(18); y = dp(140) }
-        runCatching { manager?.addView(view, params); bubble = view }
+        ).apply {
+            gravity = Gravity.TOP or Gravity.END
+            x = savedPosition.getInt("x", dp(18)).coerceIn(0, maxX)
+            y = savedPosition.getInt("y", dp(140)).coerceIn(0, maxY)
+        }
+        runCatching {
+            manager?.addView(view, params)
+            bubble = view
+            bubbleParams = params
+        }
     }
 
     private fun hideBubble() {
         bubble?.let { view -> runCatching { manager?.removeView(view) } }
         bubble = null
+        bubbleParams = null
     }
 
     private fun updateBubble(progress: Int) { bubble?.setProgress(progress) }
+
+    private fun moveBubbleBy(deltaX: Float, deltaY: Float) {
+        val view = bubble ?: return
+        val params = bubbleParams ?: return
+        val screen = resources.displayMetrics
+        val viewWidth = view.width.takeIf { it > 0 } ?: params.width
+        val viewHeight = view.height.takeIf { it > 0 } ?: params.height
+        params.x = (params.x - deltaX.roundToInt()).coerceIn(0, (screen.widthPixels - viewWidth).coerceAtLeast(0))
+        params.y = (params.y + deltaY.roundToInt()).coerceIn(0, (screen.heightPixels - viewHeight).coerceAtLeast(0))
+        runCatching { manager?.updateViewLayout(view, params) }
+        getSharedPreferences("bubble_position", MODE_PRIVATE).edit()
+            .putInt("x", params.x)
+            .putInt("y", params.y)
+            .apply()
+    }
+
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     override fun onTimeout(startId: Int, fgsType: Int) {
@@ -386,6 +417,7 @@ class ExportForegroundService : Service() {
 private class ProgressBubbleView(
     context: android.content.Context,
     initialProgress: Int,
+    private val onDrag: (Float, Float) -> Unit,
     private val onTap: () -> Unit,
 ) : View(context) {
     private val density = resources.displayMetrics.density
@@ -398,6 +430,10 @@ private class ProgressBubbleView(
     private var completed = false
     private var downX = 0f
     private var downY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var dragging = false
+    private val touchSlop = android.view.ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
     fun setProgress(value: Int) { completed = false; progress = value.coerceIn(0, 100); postInvalidate() }
     fun setCompleted() { completed = true; progress = 100; postInvalidate() }
@@ -416,10 +452,39 @@ private class ProgressBubbleView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) { downX = event.rawX; downY = event.rawY; return true }
-        if (event.actionMasked == MotionEvent.ACTION_UP) {
-            if (kotlin.math.abs(event.rawX - downX) + kotlin.math.abs(event.rawY - downY) < 18f * density) onTap()
-            return true
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downX = event.rawX
+                downY = event.rawY
+                lastX = downX
+                lastY = downY
+                dragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val rawX = event.rawX
+                val rawY = event.rawY
+                val totalX = rawX - downX
+                val totalY = rawY - downY
+                if (!dragging && kotlin.math.abs(totalX) + kotlin.math.abs(totalY) > touchSlop) {
+                    dragging = true
+                    onDrag(totalX, totalY)
+                } else if (dragging) {
+                    onDrag(rawX - lastX, rawY - lastY)
+                }
+                lastX = rawX
+                lastY = rawY
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!dragging && kotlin.math.abs(event.rawX - downX) + kotlin.math.abs(event.rawY - downY) <= touchSlop) onTap()
+                dragging = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                return true
+            }
         }
         return true
     }
