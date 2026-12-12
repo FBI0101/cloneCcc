@@ -1,6 +1,5 @@
 package com.verticaldl.app
 
-import android.Manifest
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -8,14 +7,12 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.content.pm.PackageManager
 import android.provider.Settings
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
@@ -67,8 +64,6 @@ class ExportActivity : AppCompatActivity() {
     private var exportedMime = "video/mp4"
     private var pendingOverlaySettings = false
     private var bubbleEnabled = false
-    private val notificationPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -120,11 +115,6 @@ class ExportActivity : AppCompatActivity() {
                 putExtras(intent)
             }
             ContextCompat.startForegroundService(this, serviceIntent)
-        }
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 

@@ -11,8 +11,8 @@ android {
         applicationId = "com.verticaldl.app"
         minSdk = 29          // Android 10+
         targetSdk = 34
-        versionCode = 7
-        versionName = "1.2.4"
+        versionCode = 8
+        versionName = "1.2.5"
 
         // Celulares atuais (64 e 32 bits). Deixa o APK bem menor.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }

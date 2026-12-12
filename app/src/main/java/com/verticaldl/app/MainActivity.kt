@@ -1,12 +1,18 @@
 package com.verticaldl.app
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
@@ -16,6 +22,12 @@ import kotlinx.coroutines.launch
 
 /** Tela inicial simples: baixar um vídeo do YouTube e abrir o editor. */
 class MainActivity : AppCompatActivity() {
+
+    private val notificationPermissionRequest = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) {
+        promptOverlayPermissionOnce()
+    }
 
     private lateinit var editUrl: TextInputEditText
     private lateinit var btnDownload: MaterialButton
@@ -51,12 +63,45 @@ class MainActivity : AppCompatActivity() {
 
         if (savedInstanceState == null) Engine.cleanCache(applicationContext)
         status("Cole um link do YouTube para começar.")
+        if (savedInstanceState == null) requestStartupPermissions()
 
         lifecycleScope.launch {
             runCatching { Engine.ensureReady(applicationContext) }
                 .onFailure { status("O downloader não iniciou: ${it.message}") }
         }
         handleShare(intent)
+    }
+
+    private fun requestStartupPermissions() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            promptOverlayPermissionOnce()
+        }
+    }
+
+    private fun promptOverlayPermissionOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)) return
+        val prefs = getSharedPreferences("startup_permissions", MODE_PRIVATE)
+        if (prefs.getBoolean("overlay_prompted", false)) return
+        AlertDialog.Builder(this)
+            .setTitle("Ativar círculo de progresso")
+            .setMessage("Para mostrar a bolha percentual enquanto você usa outros apps, permita que o VerticalDL apareça sobre outros apps. Isso é opcional; a exportação funciona sem a bolha.")
+            .setPositiveButton("Abrir configurações") { _, _ ->
+                prefs.edit().putBoolean("overlay_prompted", true).apply()
+                runCatching {
+                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                }.onFailure { toast("Não foi possível abrir a configuração da bolha") }
+            }
+            .setNegativeButton("Agora não") { _, _ ->
+                prefs.edit().putBoolean("overlay_prompted", true).apply()
+            }
+            .setOnCancelListener {
+                prefs.edit().putBoolean("overlay_prompted", true).apply()
+            }
+            .show()
     }
 
     override fun onNewIntent(intent: Intent) {
