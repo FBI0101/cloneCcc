@@ -82,6 +82,8 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var spinnerResolucao: Spinner
     private lateinit var paletaTexto: LinearLayout
     private lateinit var edtTexto: TextInputEditText
+    private lateinit var timeline: TimelineStripView
+    private lateinit var txtTimelinePosition: TextView
     private lateinit var sldTamanhoTexto: Slider
     private lateinit var txtNitidez: TextView
     private lateinit var sldNitidez: Slider
@@ -91,6 +93,11 @@ class EditorActivity : AppCompatActivity() {
     private lateinit var scrollCores: View
 
     private var sourceFrame: Bitmap? = null
+    private var timelineFrames: List<Bitmap> = emptyList()
+    private val timelineSegments = mutableListOf<TimelineSegment>()
+    private var selectedSegmentId: Long? = null
+    private var timelineEdited = false
+    private var nextSegmentId = 2L
     private var previewBitmap: Bitmap? = null
     private var backgroundBitmap: Bitmap? = null
     private var backgroundUri: Uri? = null
@@ -162,8 +169,14 @@ class EditorActivity : AppCompatActivity() {
                 durationMs = info.durationMs
                 hasAudio = info.hasAudio
                 sourceFrame = info.frames.getOrNull(info.frames.size / 2) ?: info.frames.firstOrNull()
-                info.frames.filter { it !== sourceFrame }.forEach { it.recycle() }
+                timelineFrames = info.frames
                 if (sourceFrame == null) error("Não consegui ler um quadro do vídeo.")
+                timelineSegments.clear()
+                timelineSegments += TimelineSegment(1L, 0L, durationMs)
+                selectedSegmentId = 1L
+                timeline.durationMs = durationMs
+                timeline.frames = timelineFrames
+                updateTimeline()
                 aplicarRecorteSelecionado(spinnerRecorte.selectedItemPosition)
                 btnExportar.isEnabled = true
                 btnTemplates.isEnabled = true
@@ -195,6 +208,8 @@ class EditorActivity : AppCompatActivity() {
         spinnerFiltro = findViewById(R.id.spinnerFiltro)
         spinnerResolucao = findViewById(R.id.spinnerResolucao)
         paletaTexto = findViewById(R.id.paletaTexto)
+        timeline = findViewById(R.id.timelineEditor)
+        txtTimelinePosition = findViewById(R.id.txtTimelinePosition)
     }
 
     private fun setupFormatos() {
@@ -304,6 +319,15 @@ class EditorActivity : AppCompatActivity() {
         btnTemplates.setOnClickListener { abrirTemplates() }
         btnEscolherFoto.setOnClickListener { abrirSeletorDeFoto() }
         findViewById<MaterialButton>(R.id.btnRecorteLivre).setOnClickListener { abrirRecorteLivre() }
+        timeline.onSeekPosition = { timeMs ->
+            selectedSegmentId = timelineSegments.firstOrNull { timeMs >= it.startMs && timeMs <= it.endMs }?.id
+            timeline.selectedSegmentId = selectedSegmentId
+            txtTimelinePosition.text = "Ponto: ${formatTime(timeMs)} · ${timelineSegments.size} trecho(s)"
+        }
+        findViewById<MaterialButton>(R.id.btnTrimAntes).setOnClickListener { trimBeforePlayhead() }
+        findViewById<MaterialButton>(R.id.btnTrimDepois).setOnClickListener { trimAfterPlayhead() }
+        findViewById<MaterialButton>(R.id.btnSplitTimeline).setOnClickListener { splitAtPlayhead() }
+        findViewById<MaterialButton>(R.id.btnRemoveSegment).setOnClickListener { removeSelectedSegment() }
 
         rgTipoFundo.setOnCheckedChangeListener { _, checkedId ->
             if (applyingTemplate) return@setOnCheckedChangeListener
@@ -356,6 +380,14 @@ class EditorActivity : AppCompatActivity() {
             if (applyingTemplate) return@addOnChangeListener
             findViewById<TextView>(R.id.txtSaturacao).text = "Saturação: ${value.toInt()}%"
             atualizarPrevia()
+        }
+        findViewById<Slider>(R.id.sldVolume).addOnChangeListener { _, value, _ ->
+            if (applyingTemplate) return@addOnChangeListener
+            findViewById<TextView>(R.id.txtVolume).text = "Volume: ${value.toInt()}%"
+        }
+        findViewById<Slider>(R.id.sldReducaoRuido).addOnChangeListener { _, value, _ ->
+            if (applyingTemplate) return@addOnChangeListener
+            findViewById<TextView>(R.id.txtReducaoRuido).text = if (value < 0.5f) "Redução de ruído: desligada" else "Redução de ruído: ${value.toInt()} dB"
         }
         val contrast = findViewById<Slider>(R.id.sldContraste)
         contrast.addOnChangeListener { _, value, _ ->
@@ -761,8 +793,86 @@ class EditorActivity : AppCompatActivity() {
         contraste = findViewById<Slider>(R.id.sldContraste).value / 100f,
         saturacao = findViewById<Slider>(R.id.sldSaturacao).value / 100f,
         nitidez = sldNitidez.value / 100f,
+        volume = findViewById<Slider>(R.id.sldVolume).value / 100f,
+        reducaoRuidoDb = findViewById<Slider>(R.id.sldReducaoRuido).value,
         crop = RectF(crop),
     )
+
+    private fun updateTimeline() {
+        timeline.segments = timelineSegments.toList()
+        timeline.selectedSegmentId = selectedSegmentId
+        timeline.playheadMs = timeline.playheadMs.coerceIn(0L, durationMs)
+        txtTimelinePosition.text = "Ponto: ${formatTime(timeline.playheadMs)} · ${timelineSegments.size} trecho(s)"
+    }
+
+    private fun formatTime(ms: Long): String {
+        val total = ms.coerceAtLeast(0L) / 1000L
+        return "%d:%02d".format(total / 60L, total % 60L)
+    }
+
+    private fun trimBeforePlayhead() {
+        val cut = timeline.playheadMs
+        val next = timelineSegments.mapNotNull { segment ->
+            val start = maxOf(segment.startMs, cut)
+            if (segment.endMs - start < 250L) null else segment.copy(startMs = start)
+        }
+        if (next.isEmpty()) return toast("O corte apagaria todo o vídeo")
+        if (next == timelineSegments) return toast("Mova o ponto da timeline para aparar o início")
+        timelineSegments.clear(); timelineSegments.addAll(next)
+        selectedSegmentId = timelineSegments.first().id
+        timelineEdited = true
+        updateTimeline()
+    }
+
+    private fun trimAfterPlayhead() {
+        val cut = timeline.playheadMs
+        val next = timelineSegments.mapNotNull { segment ->
+            val end = minOf(segment.endMs, cut)
+            if (end - segment.startMs < 250L) null else segment.copy(endMs = end)
+        }
+        if (next.isEmpty()) return toast("O corte apagaria todo o vídeo")
+        if (next == timelineSegments) return toast("Mova o ponto da timeline para aparar o final")
+        timelineSegments.clear(); timelineSegments.addAll(next)
+        selectedSegmentId = timelineSegments.last().id
+        timelineEdited = true
+        updateTimeline()
+    }
+
+    private fun splitAtPlayhead() {
+        val cut = timeline.playheadMs
+        val index = timelineSegments.indexOfFirst { cut > it.startMs + 250L && cut < it.endMs - 250L }
+        if (index < 0) return toast("Posicione o marcador dentro de um trecho para dividir")
+        val segment = timelineSegments[index]
+        val left = segment.copy(endMs = cut)
+        val right = TimelineSegment(nextSegmentId++, cut, segment.endMs)
+        timelineSegments[index] = left
+        timelineSegments.add(index + 1, right)
+        selectedSegmentId = right.id
+        timelineEdited = true
+        updateTimeline()
+        toast("Trecho dividido. Selecione uma parte e toque em Remover parte para excluí-la.")
+    }
+
+    private fun removeSelectedSegment() {
+        if (timelineSegments.size <= 1) return toast("O vídeo precisa manter pelo menos um trecho")
+        val index = timelineSegments.indexOfFirst { it.id == selectedSegmentId }
+        if (index < 0) return toast("Toque em um trecho da timeline para selecioná-lo")
+        timelineSegments.removeAt(index)
+        selectedSegmentId = timelineSegments.getOrNull(index.coerceAtMost(timelineSegments.lastIndex))?.id
+        timelineEdited = true
+        updateTimeline()
+    }
+
+    private fun mergedTimeline(): List<TimelineSegment> {
+        val result = mutableListOf<TimelineSegment>()
+        timelineSegments.sortedBy { it.startMs }.forEach { segment ->
+            val previous = result.lastOrNull()
+            if (previous != null && segment.startMs <= previous.endMs + 40L) {
+                result[result.lastIndex] = previous.copy(endMs = maxOf(previous.endMs, segment.endMs))
+            } else result += segment
+        }
+        return result
+    }
 
     private fun titleConfig(): TitleConfig {
         val color = when (textColor) {
@@ -838,6 +948,12 @@ class EditorActivity : AppCompatActivity() {
                 } else ""
 
                 val title = titleConfig()
+                val segments = if (timelineEdited) mergedTimeline() else emptyList()
+                val singleSegment = segments.singleOrNull()
+                val exportEffects = effects.copy(
+                    inicioMs = singleSegment?.startMs ?: 0L,
+                    fimMs = singleSegment?.endMs?.takeIf { it < durationMs - 40L } ?: 0L,
+                )
                 val request = Intent(this@EditorActivity, ExportActivity::class.java)
                     .putExtra(ExportActivity.EXTRA_INPUT, file.absolutePath)
                     .putExtra(ExportActivity.EXTRA_TITLE, title.text)
@@ -849,11 +965,16 @@ class EditorActivity : AppCompatActivity() {
                     .putExtra(ExportActivity.EXTRA_CROP_LEFT, effects.crop.left)
                     .putExtra(ExportActivity.EXTRA_CROP_TOP, effects.crop.top)
                     .putExtra(ExportActivity.EXTRA_CROP_RIGHT, effects.crop.right)
-                    .putExtra(ExportActivity.EXTRA_CROP_BOTTOM, effects.crop.bottom)
-                    .putExtra(ExportActivity.EXTRA_SHARPNESS, effects.nitidez)
-                    .putExtra(ExportActivity.EXTRA_BRIGHTNESS, effects.brilho)
-                    .putExtra(ExportActivity.EXTRA_CONTRAST, effects.contraste)
-                    .putExtra(ExportActivity.EXTRA_SATURATION, effects.saturacao)
+                    .putExtra(ExportActivity.EXTRA_CROP_BOTTOM, exportEffects.crop.bottom)
+                    .putExtra(ExportActivity.EXTRA_SHARPNESS, exportEffects.nitidez)
+                    .putExtra(ExportActivity.EXTRA_BRIGHTNESS, exportEffects.brilho)
+                    .putExtra(ExportActivity.EXTRA_CONTRAST, exportEffects.contraste)
+                    .putExtra(ExportActivity.EXTRA_SATURATION, exportEffects.saturacao)
+                    .putExtra(ExportActivity.EXTRA_VOLUME, exportEffects.volume)
+                    .putExtra(ExportActivity.EXTRA_NOISE_REDUCTION, exportEffects.reducaoRuidoDb)
+                    .putExtra(ExportActivity.EXTRA_TRIM_START, exportEffects.inicioMs)
+                    .putExtra(ExportActivity.EXTRA_TRIM_END, exportEffects.fimMs)
+                    .putExtra(ExportActivity.EXTRA_TIMELINE_SEGMENTS, if (segments.size > 1) segments.joinToString(";") { "${it.startMs}:${it.endMs}" } else "")
                     .putExtra(ExportActivity.EXTRA_PRESET, effects.preset.name)
                     .putExtra(ExportActivity.EXTRA_TEXT_COLOR, title.customColor ?: Color.WHITE)
                     .putExtra(ExportActivity.EXTRA_RESOLUTION, outputResolution.name)
@@ -896,7 +1017,7 @@ class EditorActivity : AppCompatActivity() {
     override fun onDestroy() {
         super.onDestroy()
         photoLoadId++
-        sourceFrame?.recycle()
+        timelineFrames.forEach { if (!it.isRecycled) it.recycle() }
         previewBitmap?.recycle()
         backgroundBitmap?.recycle()
     }

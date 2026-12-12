@@ -378,7 +378,7 @@ object Engine {
                     prefix += "$concatInputs concat=n=${segments.size}:v=1:a=${if (audioOut) 1 else 0}$labels"
                 }
                 if (audioOut) {
-                    val fadeFx = fx.copy(velocidade = 1f, volume = 1f, inicioMs = 0L, fimMs = 0L)
+                    val fadeFx = fx.copy(velocidade = 1f, volume = 1f, reducaoRuidoDb = 0f, inicioMs = 0L, fimMs = 0L)
                     val fade = Effects.audioChain(fadeFx, outMs) ?: "anull"
                     prefix += "[timelinea]$fade[outputa]"
                 }

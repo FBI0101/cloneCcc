@@ -54,6 +54,7 @@ data class Ajustes(
     val nitidez: Float = 0f,
     val velocidade: Float = 1f,
     val volume: Float = 1f,
+    val reducaoRuidoDb: Float = 0f,
     val espelhar: Boolean = false,
     val inicioMs: Long = 0L,
     val fimMs: Long = 0L,          // 0 = até o fim
@@ -119,6 +120,9 @@ object Effects {
         val c = mutableListOf<String>()
         if (fx.velocidade != 1f) c += "atempo=${f(fx.velocidade)}"
         if (fx.volume != 1f) c += "volume=${f(fx.volume)}"
+        if (fx.reducaoRuidoDb > 0.1f) {
+            c += "afftdn=nr=${f(fx.reducaoRuidoDb.coerceIn(0f, 30f))}:nf=-35:tn=1"
+        }
         val duracao = totalMs?.let { fx.duracaoMs(it) / 1000f / fx.velocidade.coerceAtLeast(0.1f) }
         if (fx.transicaoEntradaMs > 0L) {
             val fadeIn = duracao?.let { min(it, fx.transicaoEntradaMs / 1000f) } ?: (fx.transicaoEntradaMs / 1000f)

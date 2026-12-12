@@ -1,27 +1,26 @@
 package com.verticaldl.app
 
-import android.graphics.BitmapFactory
-import android.graphics.RectF
-import android.content.ActivityNotFoundException
+import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.content.pm.PackageManager
+import android.provider.Settings
 import android.view.View
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
+import androidx.core.content.ContextCompat
+import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.File
 
-/** Página de progresso e cancelamento da exportação de vídeo. */
+/** Painel de progresso; a exportação pertence ao foreground service, não à Activity. */
 class ExportActivity : AppCompatActivity() {
-
     companion object {
         const val EXTRA_INPUT = "export_input"
         const val EXTRA_TITLE = "export_title"
@@ -41,9 +40,15 @@ class ExportActivity : AppCompatActivity() {
         const val EXTRA_BRIGHTNESS = "export_brightness"
         const val EXTRA_CONTRAST = "export_contrast"
         const val EXTRA_SATURATION = "export_saturation"
+        const val EXTRA_VOLUME = "export_volume"
+        const val EXTRA_NOISE_REDUCTION = "export_noise_reduction"
+        const val EXTRA_TRIM_START = "export_trim_start"
+        const val EXTRA_TRIM_END = "export_trim_end"
+        const val EXTRA_TIMELINE_SEGMENTS = "export_timeline_segments"
         const val EXTRA_PRESET = "export_preset"
         const val EXTRA_TEXT_COLOR = "export_custom_text_color"
         const val EXTRA_RESOLUTION = "export_resolution"
+        const val EXTRA_REOPEN = "export_reopen"
     }
 
     private lateinit var txtStatus: TextView
@@ -51,181 +56,165 @@ class ExportActivity : AppCompatActivity() {
     private lateinit var txtTitle: TextView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var btnCancel: MaterialButton
+    private lateinit var btnBackground: MaterialButton
+    private lateinit var btnBubble: MaterialButton
     private lateinit var btnShare: MaterialButton
     private lateinit var btnViewVideo: MaterialButton
     private lateinit var btnDone: MaterialButton
-    private var exportRunning = true
+    private var receiverRegistered = false
     private var userCancelled = false
     private var exportedUri: Uri? = null
-    private var exportedMime: String = "video/mp4"
-    private var backgroundBitmap: android.graphics.Bitmap? = null
-    private var backgroundFile: File? = null
+    private var exportedMime = "video/mp4"
+    private var pendingOverlaySettings = false
+    private var bubbleEnabled = false
+    private val notificationPermissionRequest = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                ExportForegroundService.BROADCAST_UPDATE -> {
+                    val value = intent.getIntExtra(ExportForegroundService.EXTRA_PROGRESS, 0).coerceIn(0, 100)
+                    progress.isIndeterminate = false
+                    progress.setProgressCompat(value, true)
+                    txtPercent.text = "$value%"
+                    txtStatus.text = intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty()
+                    val running = intent.getBooleanExtra("running", true)
+                    btnCancel.isEnabled = running && !userCancelled
+                    btnBackground.visibility = if (running) View.VISIBLE else View.GONE
+                }
+                ExportForegroundService.BROADCAST_FINISHED -> {
+                    exportedUri = intent.getStringExtra(ExportForegroundService.EXTRA_URI)?.let(Uri::parse)
+                    exportedMime = intent.getStringExtra(ExportForegroundService.EXTRA_MIME).orEmpty().ifBlank { "video/mp4" }
+                    showFinished()
+                }
+                ExportForegroundService.BROADCAST_FAILED -> showFailure(intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty())
+                ExportForegroundService.BROADCAST_CANCELLED -> showCancelled()
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_export)
-
         txtStatus = findViewById(R.id.txtExportStatus)
         txtPercent = findViewById(R.id.txtExportPercent)
         txtTitle = findViewById(R.id.txtExportTitle)
         progress = findViewById(R.id.progressExportPage)
         btnCancel = findViewById(R.id.btnCancelarExportacao)
+        btnBackground = findViewById(R.id.btnExportBackground)
+        btnBubble = findViewById(R.id.btnExportBubble)
         btnShare = findViewById(R.id.btnShareExport)
         btnViewVideo = findViewById(R.id.btnViewExportedVideo)
         btnDone = findViewById(R.id.btnFinishExport)
-        FFmpegRunner.resetCancellation()
-        Media3FastExporter.resetCancellation()
-        btnCancel.setOnClickListener { cancelarExportacao() }
+
+        btnCancel.setOnClickListener { cancelExport() }
+        btnBackground.setOnClickListener { moveTaskToBack(true) }
+        btnBubble.setOnClickListener { toggleBubble() }
         btnShare.setOnClickListener { showShareOptions() }
         btnViewVideo.setOnClickListener { openExportedVideo() }
         btnDone.setOnClickListener { finish() }
 
-        lifecycleScope.launch { runExport() }
-    }
-
-    private suspend fun runExport() {
-        try {
-            val input = File(intent.getStringExtra(EXTRA_INPUT).orEmpty())
-            check(input.isFile) { "O vídeo original não foi encontrado." }
-            val format = runCatching {
-                OutputFormat.valueOf(intent.getStringExtra(EXTRA_OUTPUT_FORMAT).orEmpty())
-            }.getOrDefault(OutputFormat.VERTICAL_9_16)
-            val backgroundMode = runCatching {
-                Fundo.valueOf(intent.getStringExtra(EXTRA_BACKGROUND_MODE).orEmpty())
-            }.getOrDefault(Fundo.COR)
-            val crop = RectF(
-                intent.getFloatExtra(EXTRA_CROP_LEFT, 0f),
-                intent.getFloatExtra(EXTRA_CROP_TOP, 0f),
-                intent.getFloatExtra(EXTRA_CROP_RIGHT, 1f),
-                intent.getFloatExtra(EXTRA_CROP_BOTTOM, 1f),
-            )
-            val sharpness = intent.getFloatExtra(EXTRA_SHARPNESS, 0f).coerceIn(0f, 1f)
-            val brightness = intent.getFloatExtra(EXTRA_BRIGHTNESS, 0f).coerceIn(-0.25f, 0.25f)
-            val contrast = intent.getFloatExtra(EXTRA_CONTRAST, 1f).coerceIn(0.5f, 1.5f)
-            val saturation = intent.getFloatExtra(EXTRA_SATURATION, 1f).coerceIn(0f, 2f)
-            val preset = runCatching { Preset.valueOf(intent.getStringExtra(EXTRA_PRESET).orEmpty()) }.getOrDefault(Preset.ORIGINAL)
-            val resolution = runCatching { OutputResolution.valueOf(intent.getStringExtra(EXTRA_RESOLUTION).orEmpty()) }.getOrDefault(OutputResolution.RAPIDA_720)
-            val color = intent.getIntExtra(EXTRA_BACKGROUND_COLOR, android.graphics.Color.BLACK)
-            val bgPath = intent.getStringExtra(EXTRA_BACKGROUND_PATH).orEmpty()
-
-            if (backgroundMode == Fundo.IMAGEM) {
-                backgroundFile = File(bgPath).takeIf { it.isFile }
-                    ?: error("A foto de fundo não foi encontrada.")
-                backgroundBitmap = withContext(Dispatchers.IO) {
-                    BitmapFactory.decodeFile(backgroundFile!!.absolutePath)
-                } ?: error("Não consegui abrir a foto de fundo.")
+        if (savedInstanceState == null && !intent.getBooleanExtra(EXTRA_REOPEN, false)) {
+            val serviceIntent = Intent(this, ExportForegroundService::class.java).apply {
+                action = ExportForegroundService.ACTION_START
+                putExtras(intent)
             }
-
-            txtStatus.text = "Lendo o vídeo…"
-            val info = Engine.readInfo(input)
-            val frame = info.frames.firstOrNull() ?: error("Não consegui ler o vídeo.")
-            val srcWidth = frame.width
-            val srcHeight = frame.height
-            info.frames.forEach { it.recycle() }
-            if (userCancelled) throw CancellationException("Exportação cancelada")
-
-            val effects = Ajustes(preset = preset, brilho = brightness, contraste = contrast, saturacao = saturation, nitidez = sharpness, crop = crop)
-            val (croppedWidth, croppedHeight) = Effects.croppedSize(srcWidth, srcHeight, effects)
-            val titleColor = runCatching {
-                CorTitulo.valueOf(intent.getStringExtra(EXTRA_TITLE_COLOR).orEmpty())
-            }.getOrDefault(CorTitulo.BRANCO)
-            val titleText = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-            val title = TitleConfig(
-                show = titleText.isNotBlank(),
-                text = titleText,
-                size = intent.getFloatExtra(EXTRA_TITLE_SIZE, 64f),
-                posY = intent.getFloatExtra(EXTRA_TITLE_Y, 0.06f).coerceIn(0f, 1f),
-                posX = intent.getFloatExtra(EXTRA_TITLE_X, 0.5f).coerceIn(0f, 1f),
-                cor = titleColor,
-                customColor = intent.getIntExtra(EXTRA_TEXT_COLOR, titleColor.texto),
-            )
-            val config = LayoutConfig(
-                fundo = backgroundMode,
-                cor = color,
-                imagem = backgroundBitmap,
-                formato = format,
-                resolution = resolution,
-            )
-
-            txtStatus.text = "Exportando em ${resolution.label} · ${format.label}…"
-            progress.isIndeterminate = false
-            progress.setProgressCompat(0, false)
-            val outputDir = File(filesDir, "VerticalDL/exports/${System.currentTimeMillis()}").apply { mkdirs() }
-            val shelfTitle = titleText.ifBlank { input.nameWithoutExtension }
-            File(outputDir, "video.title").writeText(shelfTitle.take(180))
-            val output = Engine.applyLayout(
-                ctx = applicationContext,
-                input = input,
-                srcW = croppedWidth,
-                srcH = croppedHeight,
-                durationMs = info.durationMs,
-                cfg = config,
-                title = title,
-                fx = effects,
-                hasAudio = info.hasAudio,
-                onProgress = { value ->
-                    runOnUiThread {
-                        progress.setProgressCompat(value.toInt().coerceIn(0, 100), true)
-                        txtPercent.text = "${value.toInt().coerceIn(0, 100)}%"
-                        if (!userCancelled) txtStatus.text = "Exportando em ${resolution.label} · ${format.label}…"
-                    }
-                },
-                outputDir = outputDir,
-            )
-            outputDir.listFiles().orEmpty().filter { it != output.file && it.name != "video.title" }.forEach { it.delete() }
-            if (userCancelled) throw CancellationException("Exportação cancelada")
-
-            btnCancel.isEnabled = false
-            txtStatus.text = "Salvando na galeria…"
-            val galleryUri = withContext(Dispatchers.IO) {
-                Engine.saveToGallery(applicationContext, output.file)
-            }
-            exportedUri = galleryUri
-            exportedMime = Engine.mimeOf(output.file)
-            progress.setProgressCompat(100, true)
-            txtPercent.text = "100%"
-            txtStatus.text = "Exportação concluída. Vídeo salvo na galeria."
-            txtTitle.text = "Vídeo pronto!"
-            progress.visibility = View.GONE
-            txtPercent.visibility = View.GONE
-            btnCancel.visibility = View.GONE
-            btnShare.visibility = View.VISIBLE
-            btnViewVideo.visibility = View.VISIBLE
-            btnDone.visibility = View.VISIBLE
-            showShareOptions()
-        } catch (e: CancellationException) {
-            txtStatus.text = "Exportação cancelada."
-            txtPercent.text = "Cancelado"
-            btnCancel.text = "Voltar ao editor"
-            btnCancel.isEnabled = true
-            btnCancel.setOnClickListener { finish() }
-        } catch (e: Exception) {
-            txtStatus.text = "Falha na exportação: ${Engine.friendlyError(e).take(240)}"
-            txtPercent.text = "Falhou"
-            btnCancel.text = "Voltar ao editor"
-            btnCancel.isEnabled = true
-            btnCancel.setOnClickListener { finish() }
-        } finally {
-            exportRunning = false
-            backgroundBitmap?.recycle()
-            backgroundBitmap = null
-            backgroundFile?.delete()
-            backgroundFile = null
+            ContextCompat.startForegroundService(this, serviceIntent)
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    private fun cancelarExportacao() {
-        if (!exportRunning) {
-            finish()
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter().apply {
+            addAction(ExportForegroundService.BROADCAST_UPDATE)
+            addAction(ExportForegroundService.BROADCAST_FINISHED)
+            addAction(ExportForegroundService.BROADCAST_FAILED)
+            addAction(ExportForegroundService.BROADCAST_CANCELLED)
+        }
+        ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        receiverRegistered = true
+        startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_QUERY))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (pendingOverlaySettings) {
+            pendingOverlaySettings = false
+            if (Settings.canDrawOverlays(this)) {
+                bubbleEnabled = true
+                btnBubble.text = "Bolha ativa · toque para ocultar"
+                startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_ENABLE_BUBBLE))
+            }
+        }
+    }
+
+    private fun toggleBubble() {
+        if (bubbleEnabled) {
+            bubbleEnabled = false
+            btnBubble.text = "Ativar círculo flutuante (%)"
+            startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_HIDE_BUBBLE))
             return
         }
-        if (userCancelled) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
+            pendingOverlaySettings = true
+            Toast.makeText(this, "Permita ‘Exibir sobre outros apps’ para mostrar o círculo de progresso.", Toast.LENGTH_LONG).show()
+            runCatching {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }.onFailure { pendingOverlaySettings = false }
+            return
+        }
+        bubbleEnabled = true
+        btnBubble.text = "Bolha ativa · toque para ocultar"
+        startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_ENABLE_BUBBLE))
+    }
+
+    private fun cancelExport() {
         userCancelled = true
         btnCancel.isEnabled = false
         btnCancel.text = "Cancelando…"
         txtStatus.text = "Interrompendo a exportação…"
-        Media3FastExporter.cancelCurrent()
-        FFmpegRunner.cancelCurrent()
+        startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_CANCEL))
+    }
+
+    private fun showFinished() {
+        progress.setProgressCompat(100, true)
+        txtPercent.text = "100%"
+        txtStatus.text = "Exportação concluída. Vídeo salvo na galeria."
+        txtTitle.text = "Vídeo pronto!"
+        progress.visibility = View.GONE
+        txtPercent.visibility = View.GONE
+        btnCancel.visibility = View.GONE
+        btnBackground.visibility = View.GONE
+        btnBubble.visibility = View.GONE
+        btnShare.visibility = View.VISIBLE
+        btnViewVideo.visibility = View.VISIBLE
+        btnDone.visibility = View.VISIBLE
+        if (exportedUri != null) showShareOptions()
+    }
+
+    private fun showFailure(message: String) {
+        txtStatus.text = message.ifBlank { "Falha na exportação." }
+        txtPercent.text = "Falhou"
+        btnCancel.text = "Voltar ao editor"
+        btnCancel.isEnabled = true
+        btnCancel.setOnClickListener { finish() }
+        btnBackground.visibility = View.GONE
+        btnBubble.visibility = View.GONE
+    }
+
+    private fun showCancelled() {
+        txtStatus.text = "Exportação cancelada."
+        txtPercent.text = "Cancelado"
+        btnCancel.text = "Voltar ao editor"
+        btnCancel.isEnabled = true
+        btnCancel.setOnClickListener { finish() }
+        btnBackground.visibility = View.GONE
+        btnBubble.visibility = View.GONE
     }
 
     private fun showShareOptions() {
@@ -239,20 +228,15 @@ class ExportActivity : AppCompatActivity() {
             setDataAndType(uri, exportedMime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        try {
-            startActivity(Intent.createChooser(viewIntent, "Ver vídeo salvo na galeria"))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(this, "Não encontrei um app para reproduzir este vídeo.", Toast.LENGTH_LONG).show()
-        }
+        runCatching { startActivity(Intent.createChooser(viewIntent, "Ver vídeo salvo na galeria")) }
+            .onFailure { Toast.makeText(this, "Não encontrei um app para reproduzir este vídeo.", Toast.LENGTH_LONG).show() }
     }
 
-    override fun onDestroy() {
-        if (exportRunning) {
-            userCancelled = true
-            Media3FastExporter.cancelCurrent()
-            FFmpegRunner.cancelCurrent()
+    override fun onStop() {
+        if (receiverRegistered) {
+            unregisterReceiver(receiver)
+            receiverRegistered = false
         }
-        backgroundBitmap?.recycle()
-        super.onDestroy()
+        super.onStop()
     }
 }

@@ -58,6 +58,78 @@
         android:contentDescription="Prévia estática do vídeo editado"
         android:scaleType="fitCenter" />
 
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="#17171D"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="8dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:id="@+id/txtTimelinePosition"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Toque na linha do tempo para posicionar o corte"
+            android:textColor="#B6B5BE"
+            android:textSize="12sp" />
+
+        <com.verticaldl.app.TimelineStripView
+            android:id="@+id/timelineEditor"
+            android:layout_width="match_parent"
+            android:layout_height="58dp"
+            android:layout_marginTop="5dp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTrimAntes"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="Cortar antes"
+                android:textColor="#80EAF2"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnSplitTimeline"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="Dividir"
+                android:textColor="#80EAF2"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnTrimDepois"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="Cortar depois"
+                android:textColor="#80EAF2"
+                android:textSize="12sp" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnRemoveSegment"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:text="Remover parte"
+                android:textColor="#FF8A80"
+                android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+
     <ScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -228,6 +300,10 @@
             <com.google.android.material.slider.Slider android:id="@+id/sldBrilho" android:layout_width="match_parent" android:layout_height="40dp" android:value="0" android:valueFrom="-25" android:valueTo="25" />
             <TextView android:id="@+id/txtSaturacao" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Saturação: 100%" android:textColor="#B6B5BE" android:textSize="12sp" />
             <com.google.android.material.slider.Slider android:id="@+id/sldSaturacao" android:layout_width="match_parent" android:layout_height="40dp" android:value="100" android:valueFrom="0" android:valueTo="200" />
+            <TextView android:id="@+id/txtVolume" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Volume: 100%" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldVolume" android:layout_width="match_parent" android:layout_height="40dp" android:value="100" android:valueFrom="0" android:valueTo="200" />
+            <TextView android:id="@+id/txtReducaoRuido" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Redução de ruído: desligada" android:textColor="#B6B5BE" android:textSize="12sp" />
+            <com.google.android.material.slider.Slider android:id="@+id/sldReducaoRuido" android:layout_width="match_parent" android:layout_height="40dp" android:value="0" android:valueFrom="0" android:valueTo="30" />
             <TextView android:id="@+id/txtContraste" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Contraste: 100%" android:textColor="#B6B5BE" android:textSize="12sp" />
             <com.google.android.material.slider.Slider android:id="@+id/sldContraste" android:layout_width="match_parent" android:layout_height="40dp" android:value="100" android:valueFrom="50" android:valueTo="150" />
 

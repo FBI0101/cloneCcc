@@ -64,7 +64,7 @@ object Media3FastExporter {
         // exigem composição de camadas continuam no caminho completo da engine.
         return !previewMode && timelineSegments == null &&
             cfg.fundo == Fundo.COR && cfg.cor == Color.BLACK &&
-            !fx.temCor && fx.nitidez <= 0.01f && fx.velocidade == 1f && fx.volume == 1f &&
+            !fx.temCor && fx.nitidez <= 0.01f && fx.velocidade == 1f && fx.volume == 1f && fx.reducaoRuidoDb <= 0.1f &&
             !fx.espelhar && fx.transicaoEntradaMs == 0L && fx.transicaoSaidaMs == 0L
     }
 
