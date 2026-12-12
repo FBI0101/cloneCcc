@@ -1,0 +1,125 @@
+name: Testar Whisper no GitHub Actions
+
+on:
+  workflow_dispatch:
+    inputs:
+      youtube_url:
+        description: URL pública do YouTube (não use vídeos privados/não listados ou sensíveis)
+        required: true
+        type: string
+      clip_duration_seconds:
+        description: Duração desejada de cada trecho sugerido
+        required: true
+        type: choice
+        options:
+          - "15"
+          - "30"
+          - "45"
+          - "50"
+          - "60"
+          - "90"
+          - "120"
+        default: "30"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: whisper-cloud-test
+  cancel-in-progress: false
+
+jobs:
+  transcribe:
+    name: Transcrever e sugerir trechos (CPU)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout do workflow e do script
+        uses: actions/checkout@v4
+
+      - name: Validar link do YouTube
+        env:
+          YOUTUBE_URL: ${{ inputs.youtube_url }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from urllib.parse import urlparse
+          value = os.environ["YOUTUBE_URL"]
+          parsed = urlparse(value)
+          host = (parsed.hostname or "").lower()
+          allowed = host in {"youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtube-nocookie.com", "youtube-nocookie.com"}
+          if parsed.scheme != "https" or not allowed:
+              raise SystemExit("Informe uma URL HTTPS pública do YouTube.")
+          PY
+
+      - name: Instalar ferramentas de áudio e compilação
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ffmpeg git curl ca-certificates
+
+      - name: Compilar whisper.cpp CPU (commit fixado)
+        env:
+          WHISPER_COMMIT: c331e9ca30b539cb5104150cabd654b6d6cd011c
+        run: |
+          mkdir -p "$RUNNER_TEMP/whisper.cpp"
+          git -C "$RUNNER_TEMP/whisper.cpp" init
+          git -C "$RUNNER_TEMP/whisper.cpp" remote add origin https://github.com/ggml-org/whisper.cpp.git
+          git -C "$RUNNER_TEMP/whisper.cpp" fetch --depth=1 origin "$WHISPER_COMMIT"
+          git -C "$RUNNER_TEMP/whisper.cpp" checkout --detach FETCH_HEAD
+          cmake -S "$RUNNER_TEMP/whisper.cpp" -B "$RUNNER_TEMP/whisper-build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DWHISPER_BUILD_TESTS=OFF \
+            -DWHISPER_BUILD_EXAMPLES=ON \
+            -DWHISPER_BUILD_SERVER=OFF \
+            -DGGML_NATIVE=OFF
+          cmake --build "$RUNNER_TEMP/whisper-build" --target whisper-cli -j2
+
+      - name: Instalar yt-dlp e baixar somente o áudio
+        env:
+          YOUTUBE_URL: ${{ inputs.youtube_url }}
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            --output "$RUNNER_TEMP/yt-dlp" \
+            https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp
+          chmod +x "$RUNNER_TEMP/yt-dlp"
+          mkdir -p "$RUNNER_TEMP/source"
+          "$RUNNER_TEMP/yt-dlp" --no-playlist --match-filter "duration <= 1800" \
+            --max-filesize 500M -f "bestaudio/best" \
+            -o "$RUNNER_TEMP/source/audio.%(ext)s" "$YOUTUBE_URL"
+          SOURCE_AUDIO=$(find "$RUNNER_TEMP/source" -maxdepth 1 -type f ! -name '*.part' | head -n 1)
+          test -n "$SOURCE_AUDIO"
+          ffmpeg -hide_banner -loglevel error -y -i "$SOURCE_AUDIO" \
+            -vn -ac 1 -ar 16000 -c:a pcm_s16le "$RUNNER_TEMP/audio-16khz-mono.wav"
+
+      - name: Baixar o modelo Whisper base
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            --output "$RUNNER_TEMP/ggml-base.bin" \
+            'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin?download=true'
+
+      - name: Transcrever em português e gerar sugestões
+        env:
+          CLIP_SECONDS: ${{ inputs.clip_duration_seconds }}
+        run: |
+          mkdir -p results
+          "$RUNNER_TEMP/whisper-build/bin/whisper-cli" \
+            -m "$RUNNER_TEMP/ggml-base.bin" \
+            -f "$RUNNER_TEMP/audio-16khz-mono.wav" \
+            -l pt -t 2 -oj -of "$GITHUB_WORKSPACE/results/transcription" -np
+          DURATION=$(ffprobe -v error -show_entries format=duration \
+            -of default=noprint_wrappers=1:nokey=1 "$RUNNER_TEMP/audio-16khz-mono.wav")
+          python3 .github/scripts/whisper_cut_suggestions.py \
+            --transcription results/transcription.json \
+            --duration-seconds "$DURATION" \
+            --clip-seconds "$CLIP_SECONDS" \
+            --output results/suggested-cuts.json \
+            --report results/README.md
+          cat results/README.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publicar resultados do teste por 7 dias
+        uses: actions/upload-artifact@v4
+        with:
+          name: whisper-cloud-test-${{ github.run_number }}
+          path: results/
+          if-no-files-found: error
+          retention-days: 7
