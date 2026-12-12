@@ -50,8 +50,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           APK="VerticalDL-${GITHUB_REF_NAME}.apk"
+          APK2="VerticalDL-2-${GITHUB_REF_NAME}.apk"
           cp app/build/outputs/apk/normal/debug/app-normal-debug.apk "$APK"
+          cp app/build/outputs/apk/secondcopy/debug/app-secondcopy-debug.apk "$APK2"
           V=$(cat app/src/main/assets/yt-dlp.version)
-          gh release create "$GITHUB_REF_NAME" "$APK" --latest \
+          gh release create "$GITHUB_REF_NAME" "$APK" "$APK2" --latest \
             --title "VerticalDL ${GITHUB_REF_NAME}" \
-            --notes "APK gerado automaticamente do commit ${GITHUB_SHA::7} · yt-dlp $V"
+            --notes "APKs VerticalDL e VerticalDL 2, gerados automaticamente do commit ${GITHUB_SHA::7} · yt-dlp $V"
