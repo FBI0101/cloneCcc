@@ -59,14 +59,9 @@ class TimelineStripView @JvmOverloads constructor(
             invalidate()
         }
 
-    /** Define o zoom horizontal, mantendo o playhead na mesma posição temporal. */
-    fun setZoomLevel(level: Float) {
-        zoomLevel = level
-    }
-
     /** Altera o zoom multiplicativamente, mantendo o playhead na mesma posição temporal. */
     fun zoomBy(factor: Float) {
-        if (factor.isFinite() && factor > 0f) setZoomLevel(zoomLevel * factor)
+        if (factor.isFinite() && factor > 0f) zoomLevel *= factor
     }
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF202027.toInt() }
