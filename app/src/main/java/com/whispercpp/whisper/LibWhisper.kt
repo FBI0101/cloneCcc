@@ -2,6 +2,7 @@ package com.whispercpp.whisper
 
 import android.content.res.AssetManager
 import android.os.Build
+import android.os.Process
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -24,6 +25,8 @@ class WhisperContext private constructor(private var ptr: Long) {
     private val scope = CoroutineScope(dispatcher)
 
     suspend fun transcribeSegments(data: FloatArray): List<WhisperTranscriptSegment> = withContext(scope.coroutineContext) {
+        // A inferência é pesada; preserve tempo de CPU para a interface do Android.
+        Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
         check(ptr != 0L) { "Whisper context has been released" }
         WhisperLib.fullTranscribe(ptr, WhisperCpuConfig.preferredThreadCount, data)
         val count = WhisperLib.getTextSegmentCount(ptr)
