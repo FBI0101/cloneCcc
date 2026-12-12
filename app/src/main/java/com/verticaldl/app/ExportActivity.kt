@@ -15,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
+import java.util.UUID
 
 /** Painel de progresso; a exportação pertence ao foreground service, não à Activity. */
 class ExportActivity : AppCompatActivity() {
@@ -53,6 +54,7 @@ class ExportActivity : AppCompatActivity() {
     private lateinit var txtTitle: TextView
     private lateinit var progress: LinearProgressIndicator
     private lateinit var btnCancel: MaterialButton
+    private lateinit var btnHome: MaterialButton
     private lateinit var btnBackground: MaterialButton
     private lateinit var btnBubble: MaterialButton
     private lateinit var btnShare: MaterialButton
@@ -64,29 +66,51 @@ class ExportActivity : AppCompatActivity() {
     private var exportedMime = "video/mp4"
     private var pendingOverlaySettings = false
     private var bubbleEnabled = false
+    private var currentTaskId: String? = null
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
                 ExportForegroundService.BROADCAST_UPDATE -> {
                     val value = intent.getIntExtra(ExportForegroundService.EXTRA_PROGRESS, 0).coerceIn(0, 100)
-                    progress.isIndeterminate = false
-                    progress.setProgressCompat(value, true)
-                    txtPercent.text = "$value%"
-                    txtStatus.text = intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty()
                     val running = intent.getBooleanExtra("running", true)
+                    intent.getStringExtra(ExportTaskStore.EXTRA_TASK_ID)?.let { currentTaskId = it }
                     bubbleEnabled = intent.getBooleanExtra(ExportForegroundService.EXTRA_BUBBLE_ENABLED, bubbleEnabled)
                     btnBubble.text = if (bubbleEnabled) "Bolha ativa · toque para ocultar" else "Ativar círculo flutuante (%)"
-                    btnCancel.isEnabled = running && !userCancelled
                     btnBackground.visibility = if (running) View.VISIBLE else View.GONE
+                    if (running) {
+                        userCancelled = false
+                        btnCancel.isEnabled = true
+                        progress.visibility = View.VISIBLE
+                        txtPercent.visibility = View.VISIBLE
+                        btnCancel.visibility = View.VISIBLE
+                        btnCancel.text = "Cancelar exportação atual"
+                        btnCancel.setOnClickListener { cancelExport() }
+                        btnShare.visibility = View.GONE
+                        btnViewVideo.visibility = View.GONE
+                        btnDone.visibility = View.GONE
+                        progress.isIndeterminate = false
+                        progress.setProgressCompat(value, true)
+                        txtPercent.text = "$value%"
+                        txtTitle.text = intent.getStringExtra(ExportForegroundService.EXTRA_TITLE).orEmpty().ifBlank { "Exportando seu vídeo" }
+                        txtStatus.text = intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty()
+                    }
                 }
                 ExportForegroundService.BROADCAST_FINISHED -> {
-                    exportedUri = intent.getStringExtra(ExportForegroundService.EXTRA_URI)?.let(Uri::parse)
-                    exportedMime = intent.getStringExtra(ExportForegroundService.EXTRA_MIME).orEmpty().ifBlank { "video/mp4" }
-                    bubbleEnabled = intent.getBooleanExtra(ExportForegroundService.EXTRA_BUBBLE_ENABLED, bubbleEnabled)
-                    showFinished()
+                    if (intent.getStringExtra(ExportTaskStore.EXTRA_TASK_ID) == currentTaskId) {
+                        exportedUri = intent.getStringExtra(ExportForegroundService.EXTRA_URI)?.let(Uri::parse)
+                        exportedMime = intent.getStringExtra(ExportForegroundService.EXTRA_MIME).orEmpty().ifBlank { "video/mp4" }
+                        bubbleEnabled = intent.getBooleanExtra(ExportForegroundService.EXTRA_BUBBLE_ENABLED, bubbleEnabled)
+                        showFinished()
+                    }
                 }
-                ExportForegroundService.BROADCAST_FAILED -> showFailure(intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty())
-                ExportForegroundService.BROADCAST_CANCELLED -> showCancelled()
+                ExportForegroundService.BROADCAST_FAILED -> {
+                    if (intent.getStringExtra(ExportTaskStore.EXTRA_TASK_ID) == currentTaskId) {
+                        showFailure(intent.getStringExtra(ExportForegroundService.EXTRA_STATUS).orEmpty())
+                    }
+                }
+                ExportForegroundService.BROADCAST_CANCELLED -> {
+                    if (intent.getStringExtra(ExportTaskStore.EXTRA_TASK_ID) == currentTaskId) showCancelled()
+                }
             }
         }
     }
@@ -99,13 +123,18 @@ class ExportActivity : AppCompatActivity() {
         txtTitle = findViewById(R.id.txtExportTitle)
         progress = findViewById(R.id.progressExportPage)
         btnCancel = findViewById(R.id.btnCancelarExportacao)
+        btnHome = findViewById(R.id.btnExportHome)
         btnBackground = findViewById(R.id.btnExportBackground)
         btnBubble = findViewById(R.id.btnExportBubble)
         btnShare = findViewById(R.id.btnShareExport)
         btnViewVideo = findViewById(R.id.btnViewExportedVideo)
         btnDone = findViewById(R.id.btnFinishExport)
+        currentTaskId = intent.getStringExtra(ExportTaskStore.EXTRA_TASK_ID)
 
         btnCancel.setOnClickListener { cancelExport() }
+        btnHome.setOnClickListener {
+            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
         btnBackground.setOnClickListener { moveTaskToBack(true) }
         btnBubble.setOnClickListener { toggleBubble() }
         btnShare.setOnClickListener { showShareOptions() }
@@ -113,20 +142,30 @@ class ExportActivity : AppCompatActivity() {
         btnDone.setOnClickListener { finish() }
 
         if (savedInstanceState == null && !intent.getBooleanExtra(EXTRA_REOPEN, false)) {
-            val serviceIntent = Intent(this, ExportForegroundService::class.java).apply {
-                action = ExportForegroundService.ACTION_START
-                putExtras(intent)
-            }
-            ContextCompat.startForegroundService(this, serviceIntent)
+            startExportRequest(intent)
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra(EXTRA_REOPEN, false) && receiverRegistered && exportedUri == null) {
-            startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_QUERY))
+        if (intent.getBooleanExtra(EXTRA_REOPEN, false)) {
+            currentTaskId = intent.getStringExtra(ExportTaskStore.EXTRA_TASK_ID) ?: currentTaskId
+            ContextCompat.startForegroundService(this, Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_QUERY))
+        } else {
+            startExportRequest(intent)
         }
+    }
+
+    private fun startExportRequest(request: Intent) {
+        val id = request.getStringExtra(ExportTaskStore.EXTRA_TASK_ID).orEmpty().ifBlank { UUID.randomUUID().toString() }
+        currentTaskId = id
+        val serviceIntent = Intent(this, ExportForegroundService::class.java).apply {
+            action = ExportForegroundService.ACTION_START
+            putExtras(request)
+            putExtra(ExportTaskStore.EXTRA_TASK_ID, id)
+        }
+        ContextCompat.startForegroundService(this, serviceIntent)
     }
 
     override fun onStart() {
@@ -139,7 +178,7 @@ class ExportActivity : AppCompatActivity() {
         }
         ContextCompat.registerReceiver(this, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
         receiverRegistered = true
-        startService(Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_QUERY))
+        ContextCompat.startForegroundService(this, Intent(this, ExportForegroundService::class.java).setAction(ExportForegroundService.ACTION_QUERY))
     }
 
     override fun onResume() {
@@ -197,7 +236,6 @@ class ExportActivity : AppCompatActivity() {
         btnShare.visibility = View.VISIBLE
         btnViewVideo.visibility = View.VISIBLE
         btnDone.visibility = View.VISIBLE
-        if (exportedUri != null) showShareOptions()
     }
 
     private fun showFailure(message: String) {

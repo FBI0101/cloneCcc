@@ -169,6 +169,32 @@
                 android:textColor="#1769E0"
                 app:strokeColor="#8AADE0" />
         </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="22dp"
+            android:text="Exportações"
+            android:textColor="#17243A"
+            android:textSize="18sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/txtExportQueueEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="As tarefas aparecerão aqui. Você pode continuar usando o app enquanto exporta."
+            android:textColor="#64748B"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:id="@+id/exportTasksList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:orientation="vertical" />
+
         <TextView
             android:id="@+id/txtAppVersion"
             android:layout_width="match_parent"

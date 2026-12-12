@@ -1,119 +1,144 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#101013"
-    android:gravity="center"
-    android:orientation="vertical"
-    android:padding="28dp">
+    android:fillViewport="true">
 
-    <TextView
-        android:id="@+id/txtExportIcon"
-        android:layout_width="72dp"
-        android:layout_height="72dp"
-        android:gravity="center"
-        android:text="⇧"
-        android:textColor="#12C7D8"
-        android:textSize="48sp"
-        android:textStyle="bold" />
-
-    <TextView
-        android:id="@+id/txtExportTitle"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="18dp"
-        android:gravity="center"
-        android:text="Exportando seu vídeo"
-        android:textColor="#F5F4F7"
-        android:textSize="22sp"
-        android:textStyle="bold" />
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:padding="24dp">
 
-    <TextView
-        android:id="@+id/txtExportStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="center"
-        android:text="Preparando…"
-        android:textColor="#B6B5BE"
-        android:textSize="14sp" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnExportHome"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="start|center_vertical"
+            android:text="← Início"
+            android:textColor="#80EAF2" />
 
-    <com.google.android.material.progressindicator.LinearProgressIndicator
-        android:id="@+id/progressExportPage"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="26dp"
-        android:max="100"
-        android:progress="0"
-        app:indicatorColor="#12C7D8"
-        app:trackCornerRadius="4dp" />
+        <TextView
+            android:id="@+id/txtExportIcon"
+            android:layout_width="72dp"
+            android:layout_height="72dp"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="⇧"
+            android:textColor="#12C7D8"
+            android:textSize="48sp"
+            android:textStyle="bold" />
 
-    <TextView
-        android:id="@+id/txtExportPercent"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="8dp"
-        android:gravity="center"
-        android:text="0%"
-        android:textColor="#80EAF2"
-        android:textSize="14sp"
-        android:textStyle="bold" />
+        <TextView
+            android:id="@+id/txtExportTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:gravity="center"
+            android:text="Exportando seu vídeo"
+            android:textColor="#F5F4F7"
+            android:textSize="22sp"
+            android:textStyle="bold" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnCancelarExportacao"
-        style="@style/Widget.Material3.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginTop="34dp"
-        android:text="Cancelar exportação"
-        android:textColor="#F5F4F7"
-        app:strokeColor="#76767F" />
+        <TextView
+            android:id="@+id/txtExportStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:text="Preparando…"
+            android:textColor="#B6B5BE"
+            android:textSize="14sp" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnExportBackground"
-        style="@style/Widget.Material3.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:layout_marginTop="8dp"
-        android:text="Continuar usando o celular"
-        android:textColor="#80EAF2"
-        app:strokeColor="#437E83" />
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/progressExportPage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="26dp"
+            android:max="100"
+            android:progress="0"
+            app:indicatorColor="#12C7D8"
+            app:trackCornerRadius="4dp" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnExportBubble"
-        style="@style/Widget.Material3.Button.TextButton"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:text="Ativar círculo flutuante (%)"
-        android:textColor="#80EAF2" />
+        <TextView
+            android:id="@+id/txtExportPercent"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:gravity="center"
+            android:text="0%"
+            android:textColor="#80EAF2"
+            android:textSize="14sp"
+            android:textStyle="bold" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnShareExport"
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginTop="12dp"
-        android:text="Compartilhar em TikTok, Kwai e mais"
-        android:visibility="gone" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:gravity="center"
+            android:text="A exportação continua em segundo plano. Você pode voltar ao Início, baixar e editar outros vídeos; as novas exportações entram na fila."
+            android:textColor="#A9A9B3"
+            android:textSize="13sp" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnViewExportedVideo"
-        style="@style/Widget.Material3.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginTop="10dp"
-        android:text="Ver vídeo salvo na galeria"
-        android:textColor="#F5F4F7"
-        android:visibility="gone"
-        app:strokeColor="#76767F" />
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnCancelarExportacao"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="24dp"
+            android:text="Cancelar exportação atual"
+            android:textColor="#F5F4F7"
+            app:strokeColor="#76767F" />
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btnFinishExport"
-        style="@style/Widget.Material3.Button.TextButton"
-        android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:layout_marginTop="6dp"
-        android:text="Voltar ao editor"
-        android:textColor="#F5F4F7"
-        android:visibility="gone" />
-</LinearLayout>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnExportBackground"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:layout_marginTop="8dp"
+            android:text="Continuar usando o celular"
+            android:textColor="#80EAF2"
+            app:strokeColor="#437E83" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnExportBubble"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:text="Ativar círculo flutuante (%)"
+            android:textColor="#80EAF2" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnShareExport"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="12dp"
+            android:text="Compartilhar em TikTok, Kwai e mais"
+            android:visibility="gone" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnViewExportedVideo"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="10dp"
+            android:text="Ver vídeo salvo na galeria"
+            android:textColor="#F5F4F7"
+            android:visibility="gone"
+            app:strokeColor="#76767F" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnFinishExport"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:layout_marginTop="6dp"
+            android:text="Voltar ao editor"
+            android:textColor="#F5F4F7"
+            android:visibility="gone" />
+    </LinearLayout>
+</ScrollView>

@@ -1,21 +1,28 @@
 package com.verticaldl.app
 
 import android.Manifest
+import android.content.BroadcastReceiver
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.launch
@@ -34,9 +41,26 @@ class MainActivity : AppCompatActivity() {
     private lateinit var btnPaste: MaterialButton
     private lateinit var progress: LinearProgressIndicator
     private lateinit var txtStatus: TextView
+    private lateinit var exportTasksList: LinearLayout
+    private lateinit var txtExportQueueEmpty: TextView
     private lateinit var btnMyVideos: MaterialButton
     private lateinit var btnTelegram: MaterialButton
     private var busy = false
+    private var exportReceiverRegistered = false
+    private val taskRows = mutableMapOf<String, ExportTaskRow>()
+    private data class ExportTaskRow(
+        val card: MaterialCardView,
+        val title: TextView,
+        val status: TextView,
+        val progress: LinearProgressIndicator,
+        val favorite: MaterialButton,
+        val share: MaterialButton,
+    )
+    private val exportReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (::exportTasksList.isInitialized) refreshExportTasks()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -47,6 +71,8 @@ class MainActivity : AppCompatActivity() {
         btnPaste = findViewById(R.id.btnColar)
         progress = findViewById(R.id.progress)
         txtStatus = findViewById(R.id.txtStatus)
+        exportTasksList = findViewById(R.id.exportTasksList)
+        txtExportQueueEmpty = findViewById(R.id.txtExportQueueEmpty)
         btnMyVideos = findViewById(R.id.btnMeusVideos)
         btnTelegram = findViewById(R.id.btnTelegram)
         findViewById<TextView>(R.id.txtAppVersion).text = "Versão ${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
@@ -70,6 +96,32 @@ class MainActivity : AppCompatActivity() {
                 .onFailure { status("O downloader não iniciou: ${it.message}") }
         }
         handleShare(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter().apply {
+            addAction(ExportForegroundService.BROADCAST_UPDATE)
+            addAction(ExportForegroundService.BROADCAST_FINISHED)
+            addAction(ExportForegroundService.BROADCAST_FAILED)
+            addAction(ExportForegroundService.BROADCAST_CANCELLED)
+        }
+        ContextCompat.registerReceiver(this, exportReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        exportReceiverRegistered = true
+        refreshExportTasks()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::exportTasksList.isInitialized) refreshExportTasks()
+    }
+
+    override fun onStop() {
+        if (exportReceiverRegistered) {
+            unregisterReceiver(exportReceiver)
+            exportReceiverRegistered = false
+        }
+        super.onStop()
     }
 
     private fun requestStartupPermissions() {
@@ -177,6 +229,115 @@ class MainActivity : AppCompatActivity() {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/verticaldl"))) }
             .onFailure { toast("Não foi possível abrir o Telegram") }
     }
+
+    private fun refreshExportTasks() {
+        if (!::exportTasksList.isInitialized) return
+        val tasks = ExportTaskStore.list(this)
+        val ids = tasks.mapTo(mutableSetOf()) { it.id }
+        taskRows.keys.filterNot { it in ids }.toList().forEach { id ->
+            taskRows.remove(id)?.let { row -> (row.card.parent as? LinearLayout)?.removeView(row.card) }
+        }
+        txtExportQueueEmpty.visibility = if (tasks.isEmpty()) View.VISIBLE else View.GONE
+        if (tasks.isEmpty()) txtExportQueueEmpty.text = "As tarefas aparecerão aqui. Você pode continuar usando o app enquanto exporta."
+
+        tasks.forEachIndexed { index, task ->
+            val row = taskRows.getOrPut(task.id) { createExportTaskRow(task.id) }
+            row.title.text = task.title
+            row.status.text = when (task.status) {
+                ExportTaskStore.RUNNING -> "Exportando · ${task.progress}%${task.message.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()}"
+                ExportTaskStore.QUEUED -> "Na fila · aguardando exportação"
+                ExportTaskStore.COMPLETED -> "Concluído · salvo na galeria"
+                ExportTaskStore.FAILED -> "Falhou · ${task.message}"
+                else -> "Cancelado"
+            }
+            row.status.setTextColor(when (task.status) {
+                ExportTaskStore.RUNNING -> 0xFF087F8C.toInt()
+                ExportTaskStore.COMPLETED -> 0xFF248548.toInt()
+                ExportTaskStore.FAILED -> 0xFFB42318.toInt()
+                else -> 0xFF64748B.toInt()
+            })
+            row.progress.visibility = if (task.status == ExportTaskStore.RUNNING || task.status == ExportTaskStore.QUEUED) View.VISIBLE else View.GONE
+            row.progress.setProgressCompat(task.progress, false)
+            row.favorite.text = if (task.favorite) "♥" else "♡"
+            row.favorite.setTextColor(if (task.favorite) 0xFFD21F3C.toInt() else 0xFF64748B.toInt())
+            row.favorite.backgroundTintList = ColorStateList.valueOf(if (task.favorite) 0xFFFFE4E8.toInt() else 0xFFF1F5F9.toInt())
+            row.share.visibility = if (task.status == ExportTaskStore.COMPLETED && task.uri.isNotBlank()) View.VISIBLE else View.GONE
+            val oldIndex = exportTasksList.indexOfChild(row.card)
+            if (oldIndex != index) {
+                if (oldIndex >= 0) exportTasksList.removeView(row.card)
+                exportTasksList.addView(row.card, index)
+            }
+        }
+    }
+
+    private fun createExportTaskRow(taskId: String): ExportTaskRow {
+        val card = MaterialCardView(this).apply {
+            radius = dp(14).toFloat()
+            cardElevation = dp(1).toFloat()
+            setCardBackgroundColor(0xFFFFFFFF.toInt())
+            strokeWidth = dp(1)
+            strokeColor = 0xFFE2E9F3.toInt()
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { bottomMargin = dp(10) }
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(10))
+        }
+        val title = TextView(this).apply {
+            setTextColor(0xFF17243A.toInt())
+            textSize = 15f
+            maxLines = 2
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val status = TextView(this).apply {
+            setTextColor(0xFF64748B.toInt())
+            textSize = 12f
+            setPadding(0, dp(4), 0, 0)
+        }
+        val progress = LinearProgressIndicator(this).apply {
+            max = 100
+            setPadding(0, dp(6), 0, 0)
+        }
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL
+            setPadding(0, dp(6), 0, 0)
+        }
+        val favorite = MaterialButton(this).apply {
+            text = "♡"
+            textSize = 19f
+            minWidth = dp(48)
+            minimumWidth = dp(48)
+            insetTop = 0
+            insetBottom = 0
+        }
+        favorite.setOnClickListener {
+            ExportTaskStore.toggleFavorite(this@MainActivity, taskId)
+            refreshExportTasks()
+        }
+        val share = MaterialButton(this).apply {
+            text = "Compartilhar"
+            minWidth = dp(124)
+            minimumWidth = dp(124)
+            insetTop = 0
+            insetBottom = 0
+        }
+        share.setOnClickListener {
+            val task = ExportTaskStore.get(this@MainActivity, taskId) ?: return@setOnClickListener
+            if (task.uri.isNotBlank()) ShareHelper.show(this@MainActivity, Uri.parse(task.uri), task.mime, "Compartilhar ${task.title} em:")
+        }
+        actions.addView(favorite)
+        actions.addView(share)
+        content.addView(title)
+        content.addView(status)
+        content.addView(progress)
+        content.addView(actions)
+        card.addView(content)
+        return ExportTaskRow(card, title, status, progress, favorite, share)
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 }

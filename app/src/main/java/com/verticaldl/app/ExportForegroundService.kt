@@ -12,7 +12,9 @@ import android.graphics.PixelFormat
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
@@ -69,6 +71,9 @@ class ExportForegroundService : Service() {
     private var bubbleParams: WindowManager.LayoutParams? = null
     private var bubbleEnabled = false
     private var lastRequest: Intent? = null
+    @Volatile private var activeTaskId: String? = null
+    @Volatile private var activeTaskTitle: String = ""
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate() {
         super.onCreate()
@@ -82,17 +87,26 @@ class ExportForegroundService : Service() {
             ACTION_CANCEL -> cancelExport()
             ACTION_QUERY -> {
                 restoreLastResult()
-                if (exportJob?.isActive != true && lastFailureMessage != null) {
-                    sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).putExtra(EXTRA_STATUS, lastFailureMessage))
-                } else if (lastResultUri != null) {
-                    sendBroadcast(Intent(BROADCAST_FINISHED).setPackage(packageName).apply {
-                        putExtra(EXTRA_URI, lastResultUri)
-                        putExtra(EXTRA_MIME, lastResultMime)
-                        putExtra(EXTRA_TITLE, lastResultTitle)
-                        putExtra(EXTRA_BUBBLE_ENABLED, bubbleEnabled)
-                    })
-                } else sendUpdate()
-                if (exportJob?.isActive != true && !bubbleEnabled) stopSelf(startId)
+                if (exportJob?.isActive == true) {
+                    sendUpdate()
+                } else {
+                    ExportTaskStore.recoverInterrupted(this)
+                    if (ExportTaskStore.hasQueued(this)) {
+                        startNextQueued(startId)
+                    } else {
+                        ExportTaskStore.latestCompleted(this)?.let { task ->
+                            sendBroadcast(Intent(BROADCAST_FINISHED).setPackage(packageName).apply {
+                                putExtra(ExportTaskStore.EXTRA_TASK_ID, task.id)
+                                putExtra(EXTRA_URI, task.uri)
+                                putExtra(EXTRA_MIME, task.mime)
+                                putExtra(EXTRA_TITLE, task.title)
+                                putExtra(EXTRA_BUBBLE_ENABLED, bubbleEnabled)
+                            })
+                        }
+                        sendUpdate()
+                        if (!bubbleEnabled) stopSelf(startId)
+                    }
+                }
             }
             ACTION_ENABLE_BUBBLE -> {
                 bubbleEnabled = true
@@ -109,9 +123,11 @@ class ExportForegroundService : Service() {
                 bubbleEnabled = false
                 hideBubble()
                 if (exportJob?.isActive != true) {
-                    @Suppress("DEPRECATION")
-                    stopForeground(true)
-                    stopSelf(startId)
+                    if (ExportTaskStore.hasQueued(this)) startNextQueued(startId) else {
+                        @Suppress("DEPRECATION")
+                        stopForeground(true)
+                        stopSelf(startId)
+                    }
                 }
             }
         }
@@ -119,18 +135,49 @@ class ExportForegroundService : Service() {
     }
 
     private fun startExport(request: Intent, startId: Int) {
+        val task = ExportTaskStore.enqueue(this, Intent(request))
         if (exportJob?.isActive == true) {
-            sendUpdate()
+            sendUpdate("${task.title} adicionada à fila")
             return
         }
-        lastRequest = Intent(request)
+        ExportTaskStore.recoverInterrupted(this)
+        startNextQueued(startId)
+    }
+
+    private fun startNextQueued(startId: Int) {
+        if (exportJob?.isActive == true) return
+        val task = ExportTaskStore.claimNext(this)
+        if (task == null) {
+            isRunning = false
+            if (bubbleEnabled && lastResultUri != null) {
+                bubble?.setCompleted()
+                runCatching { updateCompletedNotification(lastResultTitle) }
+                sendUpdate()
+            } else {
+                hideBubble()
+                @Suppress("DEPRECATION")
+                stopForeground(true)
+                stopSelf(startId)
+            }
+            return
+        }
+        val request = ExportTaskStore.restoreRequest(this, task)
+        if (request == null) {
+            val message = "Não foi possível recuperar os parâmetros desta exportação."
+            ExportTaskStore.fail(this, task.id, message)
+            sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).apply {
+                putExtra(ExportTaskStore.EXTRA_TASK_ID, task.id)
+                putExtra(EXTRA_STATUS, message)
+            })
+            startNextQueued(startId)
+            return
+        }
+
+        activeTaskId = task.id
+        activeTaskTitle = task.title
         currentProgress = 0
         currentStatus = "Preparando exportação…"
-        lastResultUri = null
-        lastResultTitle = ""
-        lastResultMime = "video/mp4"
         lastFailureMessage = null
-        getSharedPreferences("export_result", MODE_PRIVATE).edit().clear().apply()
         isRunning = true
         bubble?.setProgress(0)
         val startupError = startForegroundSafely()
@@ -138,12 +185,20 @@ class ExportForegroundService : Service() {
             isRunning = false
             currentStatus = "Não foi possível iniciar a exportação (${startupError.javaClass.simpleName}): ${startupError.message.orEmpty().take(160)}"
             lastFailureMessage = currentStatus
+            ExportTaskStore.fail(this, task.id, currentStatus)
             android.util.Log.e("VerticalDL", currentStatus, startupError)
-            sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).putExtra(EXTRA_STATUS, currentStatus))
+            sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).apply {
+                putExtra(ExportTaskStore.EXTRA_TASK_ID, task.id)
+                putExtra(EXTRA_STATUS, currentStatus)
+            })
+            activeTaskId = null
+            stopForeground(true)
             stopSelf(startId)
             return
         }
+
         exportJob = scope.launch {
+            var taskCompleted = false
             try {
                 val result = ExportWorker.run(
                     applicationContext,
@@ -151,27 +206,30 @@ class ExportForegroundService : Service() {
                     onProgress = { value ->
                         currentProgress = value.toInt().coerceIn(0, 100)
                         currentStatus = "Exportando…"
+                        ExportTaskStore.updateProgress(this@ExportForegroundService, task.id, currentProgress, currentStatus)
                         updateNotification()
                         sendUpdate()
                         if (bubbleEnabled) updateBubble(currentProgress)
                     },
                     onStatus = { status ->
                         currentStatus = status
+                        ExportTaskStore.updateProgress(this@ExportForegroundService, task.id, currentProgress, status)
                         updateNotification()
                         sendUpdate()
                     },
                 )
                 currentProgress = 100
                 currentStatus = "Exportação concluída. Vídeo salvo na galeria."
-                isRunning = false
                 lastResultUri = result.uri.toString()
                 lastResultMime = result.mime
                 lastResultTitle = result.title
+                taskCompleted = true
+                ExportTaskStore.complete(this@ExportForegroundService, task.id, lastResultUri.orEmpty(), lastResultMime)
                 getSharedPreferences("export_result", MODE_PRIVATE).edit()
                     .putString("uri", lastResultUri)
                     .putString("mime", lastResultMime)
                     .putString("title", lastResultTitle)
-                    .commit()
+                    .apply()
                 if (bubbleEnabled) {
                     bubble?.setCompleted()
                     runCatching { updateCompletedNotification(result.title) }
@@ -179,6 +237,7 @@ class ExportForegroundService : Service() {
                     runCatching { postCompletionNotification(result.title) }
                 }
                 sendBroadcast(Intent(BROADCAST_FINISHED).setPackage(packageName).apply {
+                    putExtra(ExportTaskStore.EXTRA_TASK_ID, task.id)
                     putExtra(EXTRA_URI, result.uri.toString())
                     putExtra(EXTRA_MIME, result.mime)
                     putExtra(EXTRA_TITLE, result.title)
@@ -187,20 +246,33 @@ class ExportForegroundService : Service() {
             } catch (e: CancellationException) {
                 currentStatus = "Exportação cancelada."
                 isRunning = false
-                sendBroadcast(Intent(BROADCAST_CANCELLED).setPackage(packageName))
+                ExportTaskStore.cancel(this@ExportForegroundService, task.id)
+                sendBroadcast(Intent(BROADCAST_CANCELLED).setPackage(packageName).putExtra(ExportTaskStore.EXTRA_TASK_ID, task.id))
             } catch (e: Exception) {
                 currentStatus = "Falha na exportação: ${Engine.friendlyError(e).take(240)}"
                 isRunning = false
-                sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).putExtra(EXTRA_STATUS, currentStatus))
+                ExportTaskStore.fail(this@ExportForegroundService, task.id, currentStatus)
+                sendBroadcast(Intent(BROADCAST_FAILED).setPackage(packageName).apply {
+                    putExtra(ExportTaskStore.EXTRA_TASK_ID, task.id)
+                    putExtra(EXTRA_STATUS, currentStatus)
+                })
             } finally {
-                if (lastResultUri != null && bubbleEnabled) {
-                    bubble?.setCompleted()
-                    runCatching { updateCompletedNotification(lastResultTitle) }
-                } else {
-                    hideBubble()
-                    @Suppress("DEPRECATION")
-                    stopForeground(true)
-                    stopSelf()
+                mainHandler.post {
+                    exportJob = null
+                    activeTaskId = null
+                    isRunning = false
+                    if (ExportTaskStore.hasQueued(this@ExportForegroundService)) {
+                        startNextQueued(startId)
+                    } else if (taskCompleted && bubbleEnabled) {
+                        bubble?.setCompleted()
+                        runCatching { updateCompletedNotification(lastResultTitle) }
+                        sendUpdate()
+                    } else {
+                        hideBubble()
+                        @Suppress("DEPRECATION")
+                        stopForeground(true)
+                        stopSelf(startId)
+                    }
                 }
             }
         }
@@ -268,6 +340,7 @@ class ExportForegroundService : Service() {
 
     private fun exportScreenIntent(): Intent = Intent(this, ExportActivity::class.java).apply {
             putExtra(ExportActivity.EXTRA_REOPEN, true)
+            activeTaskId?.let { putExtra(ExportTaskStore.EXTRA_TASK_ID, it) }
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
 
@@ -282,7 +355,7 @@ class ExportForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_menu_save)
-            .setContentTitle("Exportando vídeo · $currentProgress%")
+            .setContentTitle("${activeTaskTitle.ifBlank { "Exportando vídeo" }} · $currentProgress%")
             .setContentText(currentStatus)
             .setContentIntent(notificationContentIntent())
             .setOnlyAlertOnce(true)
@@ -339,6 +412,8 @@ class ExportForegroundService : Service() {
         sendBroadcast(Intent(BROADCAST_UPDATE).setPackage(packageName).apply {
             putExtra(EXTRA_PROGRESS, currentProgress)
             putExtra(EXTRA_STATUS, status ?: currentStatus)
+            putExtra(ExportTaskStore.EXTRA_TASK_ID, activeTaskId)
+            putExtra(EXTRA_TITLE, activeTaskTitle)
             putExtra("running", isRunning)
             putExtra(EXTRA_BUBBLE_ENABLED, bubbleEnabled)
         })
