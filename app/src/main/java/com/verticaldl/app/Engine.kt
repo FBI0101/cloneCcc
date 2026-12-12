@@ -484,9 +484,16 @@ object Engine {
     fun mimeOf(file: File) = if (file.extension.equals("webm", true)) "video/webm" else "video/mp4"
 
     /** Salva em Movies/VerticalDL. Não precisa de permissão no Android 10+. */
-    fun saveToGallery(ctx: Context, file: File): Uri {
+    fun saveToGallery(ctx: Context, file: File, title: String? = null): Uri {
         val ext = file.extension.ifBlank { "mp4" }
-        val displayName = "VerticalDL_${System.currentTimeMillis()}.$ext"
+        val safeTitle = title.orEmpty()
+            .replace(Regex("[\\\\/:*?\"<>|]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(80)
+            .trimEnd('.', ' ')
+        val baseName = safeTitle.takeIf { it.isNotBlank() } ?: "VerticalDL"
+        val displayName = "${baseName}_${System.currentTimeMillis()}.$ext"
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, displayName)
             put(MediaStore.Video.Media.MIME_TYPE, mimeOf(file))

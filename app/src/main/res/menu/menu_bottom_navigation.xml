@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:id="@+id/nav_home"
+        android:icon="@android:drawable/ic_menu_view"
+        android:title="Início" />
+    <item
+        android:id="@+id/nav_cuts"
+        android:icon="@android:drawable/ic_menu_crop"
+        android:title="Cortes" />
+    <item
+        android:id="@+id/nav_download"
+        android:icon="@android:drawable/stat_sys_download_done"
+        android:title="Baixar" />
+    <item
+        android:id="@+id/nav_settings"
+        android:icon="@android:drawable/ic_menu_preferences"
+        android:title="Config." />
+</menu>

@@ -30,6 +30,10 @@ import kotlinx.coroutines.launch
 /** Tela inicial simples: baixar um vídeo do YouTube e abrir o editor. */
 class MainActivity : AppCompatActivity() {
 
+    companion object {
+        const val EXTRA_FOCUS_DOWNLOAD = "focus_download"
+    }
+
     private val notificationPermissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) {
@@ -78,6 +82,17 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.txtAppVersion).text = "Versão ${packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()}"
         btnMyVideos.setOnClickListener { startActivity(Intent(this, LibraryActivity::class.java)) }
         btnTelegram.setOnClickListener { abrirTelegram() }
+        val navigation = findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNavigation)
+        navigation.setOnItemSelectedListener { item ->
+            when (item.itemId) {
+                R.id.nav_home -> true
+                R.id.nav_download -> { editUrl.requestFocus(); true }
+                R.id.nav_cuts -> { startActivity(Intent(this, CutsActivity::class.java)); true }
+                R.id.nav_settings -> { showSettings(); true }
+                else -> false
+            }
+        }
+        navigation.selectedItemId = R.id.nav_home
 
         btnPaste.setOnClickListener {
             val clipboard = getSystemService(ClipboardManager::class.java)
@@ -113,6 +128,8 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNavigation)
+            .selectedItemId = R.id.nav_home
         if (::exportTasksList.isInitialized) refreshExportTasks()
     }
 
@@ -159,6 +176,7 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_FOCUS_DOWNLOAD, false) && ::editUrl.isInitialized) editUrl.requestFocus()
         handleShare(intent)
     }
 
@@ -228,6 +246,15 @@ class MainActivity : AppCompatActivity() {
     private fun abrirTelegram() {
         runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://t.me/verticaldl"))) }
             .onFailure { toast("Não foi possível abrir o Telegram") }
+    }
+
+    private fun showSettings() {
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+        AlertDialog.Builder(this)
+            .setTitle("Configurações")
+            .setMessage("VerticalDL $version\n\nOs cortes locais dividem o vídeo pela duração escolhida e acrescentam o título de cada parte. Não há análise semântica por IA nesta versão.")
+            .setPositiveButton("Entendi", null)
+            .show()
     }
 
     private fun refreshExportTasks() {

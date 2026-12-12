@@ -1,0 +1,289 @@
+package com.verticaldl.app
+
+import android.content.ClipboardManager
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.RectF
+import android.net.Uri
+import android.os.Bundle
+import android.view.View
+import android.widget.ArrayAdapter
+import android.widget.Spinner
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.textfield.TextInputEditText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+
+/** Cria vários clipes localmente, dividindo o vídeo em intervalos de duração escolhida. */
+class CutsActivity : AppCompatActivity() {
+    private lateinit var editUrl: TextInputEditText
+    private lateinit var editTitle: TextInputEditText
+    private lateinit var durationSpinner: Spinner
+    private lateinit var templateSpinner: Spinner
+    private lateinit var progress: LinearProgressIndicator
+    private lateinit var statusText: TextView
+    private lateinit var createButton: MaterialButton
+    private lateinit var templates: List<EditorTemplate>
+
+    private val durationsSeconds = listOf(15, 30, 45, 50, 60, 90, 120)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_cuts)
+
+        editUrl = findViewById(R.id.cutsUrl)
+        editTitle = findViewById(R.id.cutsTitle)
+        durationSpinner = findViewById(R.id.cutsDuration)
+        templateSpinner = findViewById(R.id.cutsTemplate)
+        progress = findViewById(R.id.cutsProgress)
+        statusText = findViewById(R.id.cutsStatus)
+        createButton = findViewById(R.id.btnCreateCuts)
+
+        durationSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            durationsSeconds.map { "$it segundos por vídeo" },
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+        durationSpinner.setSelection(1)
+
+        templates = EditorTemplateStore.list(this)
+        val templateLabels = listOf("Sem template") + templates.map { it.name }
+        templateSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            templateLabels,
+        ).also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+
+        findViewById<MaterialButton>(R.id.btnPasteCuts).setOnClickListener {
+            val clipboard = getSystemService(ClipboardManager::class.java)
+            val value = clipboard.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            val url = extractYoutubeUrl(value)
+            if (url == null) toast("Copie um link compatível antes de colar") else editUrl.setText(url)
+        }
+        createButton.setOnClickListener { createCuts() }
+        findViewById<MaterialButton>(R.id.btnBackCuts).setOnClickListener { finish() }
+        findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNavigationCuts)
+            .setOnItemSelectedListener { item ->
+                when (item.itemId) {
+                    R.id.nav_home, R.id.nav_download -> {
+                        startActivity(Intent(this, MainActivity::class.java).apply {
+                            putExtra(MainActivity.EXTRA_FOCUS_DOWNLOAD, item.itemId == R.id.nav_download)
+                            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        })
+                        finish()
+                        true
+                    }
+                    R.id.nav_cuts -> true
+                    R.id.nav_settings -> {
+                        showSettings()
+                        true
+                    }
+                    else -> false
+                }
+            }
+        findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNavigationCuts)
+            .selectedItemId = R.id.nav_cuts
+    }
+
+    private fun createCuts() {
+        val url = extractYoutubeUrl(editUrl.text?.toString().orEmpty())
+            ?: return toast("Cole um link válido do YouTube")
+        val seconds = durationSpinner.selectedItemPosition.takeIf { it in durationsSeconds.indices }
+            ?.let { durationsSeconds[it] } ?: 30
+        val template = templates.getOrNull(templateSpinner.selectedItemPosition - 1)
+
+        setBusy(true)
+        lifecycleScope.launch {
+            var batchDir: File? = null
+            var background: android.graphics.Bitmap? = null
+            try {
+                statusText.text = "Baixando o vídeo para este aparelho…"
+                val download = Engine.download(applicationContext, url) { value ->
+                    runOnUiThread {
+                        progress.isIndeterminate = false
+                        progress.setProgressCompat((value * 0.25f).toInt().coerceIn(0, 25), true)
+                        statusText.text = "Baixando vídeo… ${value.toInt()}%"
+                    }
+                }
+                statusText.text = "Lendo duração e preparando os cortes…"
+                val info = Engine.readInfo(download.file)
+                val frame = info.frames.getOrNull(info.frames.size / 2) ?: info.frames.firstOrNull()
+                    ?: error("Não consegui ler o vídeo.")
+                val chunkMs = seconds * 1000L
+                val parts = generateSequence(0L) { previous -> previous + chunkMs }
+                    .mapNotNull { start ->
+                        if (start >= info.durationMs) null
+                        else (start to minOf(start + chunkMs, info.durationMs)).takeIf { it.second - it.first >= 1000L }
+                    }
+                    .take(61)
+                    .toList()
+                if (parts.isEmpty()) error("O vídeo não tem duração suficiente para criar cortes.")
+                if (parts.size > 60) error("Este vídeo geraria mais de 60 clipes. Escolha uma duração maior por clipe.")
+
+                val config = template?.let { buildTemplateConfig(it, frame.width, frame.height) }
+                if (template != null && template.backgroundMode == Fundo.IMAGEM.name) {
+                    val photo = EditorTemplateStore.photoFile(this@CutsActivity, template)
+                    if (photo != null && config != null) {
+                        background = withContext(Dispatchers.IO) {
+                            VideoLayout.loadCoverImage(photo, config.formato.width, config.formato.height)
+                        }
+                    }
+                }
+                val layout = (config ?: LayoutConfig()).copy(imagem = background)
+                val effects = template?.let { buildTemplateEffects(it, frame.width, frame.height) } ?: Ajustes()
+                val titleBase = editTitle.text?.toString()?.trim().orEmpty().ifBlank {
+                    download.title.trim().ifBlank { "Vídeo" }
+                }
+                val batchId = System.currentTimeMillis()
+                batchDir = File(cacheDir, "cuts-$batchId")
+                val total = parts.size
+                parts.forEachIndexed { index, range ->
+                    val partNumber = index + 1
+                    val partTitle = "$titleBase · Parte $partNumber"
+                    val title = TitleConfig(
+                        show = true,
+                        text = partTitle,
+                        size = template?.titleSize ?: 64f,
+                        posX = template?.titlePosX ?: 0.5f,
+                        posY = template?.titlePosY ?: 0.06f,
+                        customColor = template?.textColor ?: Color.WHITE,
+                        fonte = template?.let { TitleFont.fromName(it.titleFont) } ?: TitleFont.PADRAO,
+                    )
+                    val clipFx = effects.copy(inicioMs = range.first, fimMs = range.second)
+                    val partDir = File(batchDir, "parte-${partNumber.toString().padStart(2, '0')}")
+                    val rendered = Engine.applyLayout(
+                        ctx = applicationContext,
+                        input = download.file,
+                        srcW = frame.width,
+                        srcH = frame.height,
+                        durationMs = info.durationMs,
+                        cfg = layout,
+                        title = title,
+                        fx = clipFx,
+                        hasAudio = info.hasAudio,
+                        onProgress = { value ->
+                            val overall = 25 + (((index + value / 100f) / total) * 75f).toInt()
+                            runOnUiThread {
+                                progress.isIndeterminate = false
+                                progress.setProgressCompat(overall.coerceIn(0, 100), true)
+                                statusText.text = "Gerando clipe $partNumber de $total… ${value.toInt()}%"
+                            }
+                        },
+                        outputDir = partDir,
+                    )
+                    Engine.saveToGallery(applicationContext, rendered.file, partTitle)
+                    partDir.deleteRecursively()
+                }
+                statusText.text = "$total vídeos criados e salvos na galeria. Os títulos incluem o nome do vídeo e o número de cada parte."
+                progress.setProgressCompat(100, true)
+            } catch (e: Exception) {
+                statusText.text = "Não foi possível criar os cortes: ${Engine.friendlyError(e).take(260)}"
+                toast("Falha ao gerar os cortes")
+            } finally {
+                background?.recycle()
+                batchDir?.deleteRecursively()
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun buildTemplateConfig(template: EditorTemplate, @Suppress("UNUSED_PARAMETER") srcW: Int, @Suppress("UNUSED_PARAMETER") srcH: Int): LayoutConfig {
+        val format = runCatching { OutputFormat.valueOf(template.outputFormat) }
+            .getOrDefault(OutputFormat.VERTICAL_9_16)
+        val savedBackground = runCatching { Fundo.valueOf(template.backgroundMode) }.getOrDefault(Fundo.COR)
+        val mode = if (savedBackground == Fundo.TRANSPARENTE ||
+            (savedBackground == Fundo.IMAGEM && EditorTemplateStore.photoFile(this, template) == null)
+        ) Fundo.COR else savedBackground
+        return LayoutConfig(
+            fundo = mode,
+            cor = template.backgroundColor,
+            formato = format,
+            resolution = runCatching { OutputResolution.valueOf(template.resolution) }
+                .getOrDefault(OutputResolution.RAPIDA_720),
+        )
+    }
+
+    private fun buildTemplateEffects(template: EditorTemplate, srcW: Int, srcH: Int): Ajustes {
+        val crop = if (template.cropPresetIndex == 6) {
+            RectF(
+                template.cropLeft.coerceIn(0f, 0.99f),
+                template.cropTop.coerceIn(0f, 0.99f),
+                template.cropRight.coerceIn(template.cropLeft + 0.01f, 1f),
+                template.cropBottom.coerceIn(template.cropTop + 0.01f, 1f),
+            )
+        } else {
+            val ratio = when (template.cropPresetIndex) {
+                1 -> 3f / 4f
+                2 -> 1f
+                3 -> 4f / 3f
+                4 -> 9f / 16f
+                5 -> 16f / 9f
+                else -> null
+            }
+            if (ratio == null) RectF(0f, 0f, 1f, 1f) else {
+                val sourceRatio = srcW.toFloat() / srcH.coerceAtLeast(1)
+                if (sourceRatio > ratio) {
+                    val width = ratio / sourceRatio
+                    val left = (1f - width) / 2f
+                    RectF(left, 0f, left + width, 1f)
+                } else {
+                    val height = sourceRatio / ratio
+                    val top = (1f - height) / 2f
+                    RectF(0f, top, 1f, top + height)
+                }
+            }
+        }
+        return Ajustes(
+            preset = runCatching { Preset.valueOf(template.preset) }.getOrDefault(Preset.ORIGINAL),
+            brilho = template.brightnessSlider / 100f,
+            contraste = template.contrastSlider / 100f,
+            saturacao = template.saturationSlider / 100f,
+            nitidez = template.sharpness / 100f,
+            crop = crop,
+        )
+    }
+
+    private fun extractYoutubeUrl(text: String): String? {
+        val candidate = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
+            .find(text)?.value?.trimEnd('.', ',', ';', ')', ']', '}', '"', '\'') ?: return null
+        val host = runCatching { Uri.parse(candidate).host?.lowercase() }.getOrNull() ?: return null
+        return candidate.takeIf {
+            host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com") ||
+                host == "youtube-nocookie.com" || host.endsWith(".youtube-nocookie.com")
+        }
+    }
+
+    private fun setBusy(busy: Boolean) {
+        createButton.isEnabled = !busy
+        findViewById<MaterialButton>(R.id.btnPasteCuts).isEnabled = !busy
+        editUrl.isEnabled = !busy
+        editTitle.isEnabled = !busy
+        durationSpinner.isEnabled = !busy
+        templateSpinner.isEnabled = !busy
+        progress.visibility = if (busy) View.VISIBLE else View.GONE
+        if (busy) {
+            progress.isIndeterminate = true
+            progress.setProgressCompat(0, false)
+        }
+    }
+
+    private fun showSettings() {
+        val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
+        AlertDialog.Builder(this)
+            .setTitle("Configurações")
+            .setMessage("VerticalDL $version\n\nOs cortes são preparados localmente neste aparelho. A análise semântica por IA não está incluída nesta versão.")
+            .setPositiveButton("Entendi", null)
+            .show()
+    }
+
+    private fun status(message: String) { statusText.text = message }
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+}

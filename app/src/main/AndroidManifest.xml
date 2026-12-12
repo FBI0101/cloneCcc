@@ -48,6 +48,12 @@
             android:exported="false" />
 
         <activity
+            android:name=".CutsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".EditorActivity"
             android:exported="false"
             android:screenOrientation="portrait"
