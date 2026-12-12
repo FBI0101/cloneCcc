@@ -18,8 +18,11 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
 import java.io.File
 
 /** Cria vários clipes localmente, dividindo o vídeo em intervalos de duração escolhida. */
@@ -31,6 +34,8 @@ class CutsActivity : AppCompatActivity() {
     private lateinit var progress: LinearProgressIndicator
     private lateinit var statusText: TextView
     private lateinit var createButton: MaterialButton
+    private lateinit var useWhisperCheckBox: com.google.android.material.checkbox.MaterialCheckBox
+    private lateinit var whisperModelButton: MaterialButton
     private lateinit var templates: List<EditorTemplate>
 
     private val durationsSeconds = listOf(15, 30, 45, 50, 60, 90, 120)
@@ -46,6 +51,9 @@ class CutsActivity : AppCompatActivity() {
         progress = findViewById(R.id.cutsProgress)
         statusText = findViewById(R.id.cutsStatus)
         createButton = findViewById(R.id.btnCreateCuts)
+        useWhisperCheckBox = findViewById(R.id.cutsUseWhisper)
+        whisperModelButton = findViewById(R.id.btnWhisperModel)
+        updateWhisperModelButton()
 
         durationSpinner.adapter = ArrayAdapter(
             this,
@@ -69,6 +77,7 @@ class CutsActivity : AppCompatActivity() {
             if (url == null) toast("Copie um link compatível antes de colar") else editUrl.setText(url)
         }
         createButton.setOnClickListener { createCuts() }
+        whisperModelButton.setOnClickListener { onWhisperModelButtonClicked() }
         findViewById<MaterialButton>(R.id.btnBackCuts).setOnClickListener { finish() }
         findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNavigationCuts)
             .setOnItemSelectedListener { item ->
@@ -96,9 +105,20 @@ class CutsActivity : AppCompatActivity() {
     private fun createCuts() {
         val url = extractYoutubeUrl(editUrl.text?.toString().orEmpty())
             ?: return toast("Cole um link válido do YouTube")
+        val useWhisper = useWhisperCheckBox.isChecked
         val seconds = durationSpinner.selectedItemPosition.takeIf { it in durationsSeconds.indices }
             ?.let { durationsSeconds[it] } ?: 30
         val template = templates.getOrNull(templateSpinner.selectedItemPosition - 1)
+
+        if (useWhisper && !WhisperModelStore.hasModel(this)) {
+            AlertDialog.Builder(this)
+                .setTitle("Baixar modelo local")
+                .setMessage("O modelo Whisper base tem aproximadamente 142 MiB. O download é gratuito; depois, a análise de áudio acontece neste aparelho. Quer baixá-lo agora?")
+                .setNegativeButton("Agora não", null)
+                .setPositiveButton("Baixar modelo") { _, _ -> downloadWhisperModel() }
+                .show()
+            return
+        }
 
         setBusy(true)
         lifecycleScope.launch {
@@ -118,15 +138,56 @@ class CutsActivity : AppCompatActivity() {
                 val frame = info.frames.getOrNull(info.frames.size / 2) ?: info.frames.firstOrNull()
                     ?: error("Não consegui ler o vídeo.")
                 val chunkMs = seconds * 1000L
-                val parts = generateSequence(0L) { previous -> previous + chunkMs }
+                val fixedParts = generateSequence(0L) { previous -> previous + chunkMs }
                     .mapNotNull { start ->
                         if (start >= info.durationMs) null
                         else (start to minOf(start + chunkMs, info.durationMs)).takeIf { it.second - it.first >= 1000L }
                     }
                     .take(61)
                     .toList()
-                if (parts.isEmpty()) error("O vídeo não tem duração suficiente para criar cortes.")
-                if (parts.size > 60) error("Este vídeo geraria mais de 60 clipes. Escolha uma duração maior por clipe.")
+                if (fixedParts.isEmpty()) error("O vídeo não tem duração suficiente para criar cortes.")
+                if (fixedParts.size > 60) error("Este vídeo geraria mais de 60 clipes. Escolha uma duração maior por clipe.")
+
+                var parts = fixedParts
+                var usedWhisperSuggestions = false
+                if (useWhisper) {
+                    statusText.text = "Analisando fala localmente; o áudio não sai do celular…"
+                    var aiSuggestions: List<SuggestedCut> = emptyList()
+                    val choice: CutChoice = try {
+                        val transcript = LocalWhisperTranscriber.transcribe(
+                            applicationContext,
+                            download.file,
+                            info.durationMs,
+                        ) { stage, percent ->
+                            runOnUiThread {
+                                progress.isIndeterminate = false
+                                progress.setProgressCompat((25 + percent * 0.15f).toInt().coerceIn(25, 40), true)
+                                statusText.text = stage
+                            }
+                        }
+                        aiSuggestions = LocalCutSuggestions.suggest(info.durationMs, chunkMs, transcript)
+                        if (aiSuggestions.isEmpty()) {
+                            showAnalysisFallbackDialog("Não encontrei fala suficiente para sugerir cortes.")
+                        } else {
+                            showSuggestionsDialog(aiSuggestions, fixedParts.size)
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        showAnalysisFallbackDialog("A análise local não terminou: ${Engine.friendlyError(error).take(180)}")
+                    }
+                    when (choice) {
+                        CutChoice.SUGGESTED -> {
+                            // A sugestão mantém a ordem cronológica e não sobrepõe os trechos.
+                            if (aiSuggestions.isNotEmpty()) {
+                                parts = aiSuggestions.map { it.startMs to it.endMs }
+                                usedWhisperSuggestions = true
+                            }
+                        }
+                        CutChoice.REGULAR -> parts = fixedParts
+                        CutChoice.CANCEL -> return@launch
+                    }
+                }
 
                 val config = template?.let { buildTemplateConfig(it, frame.width, frame.height) }
                 if (template != null && template.backgroundMode == Fundo.IMAGEM.name) {
@@ -145,6 +206,7 @@ class CutsActivity : AppCompatActivity() {
                 val batchId = System.currentTimeMillis()
                 batchDir = File(cacheDir, "cuts-$batchId")
                 val total = parts.size
+                val renderBase = if (usedWhisperSuggestions) 40 else 25
                 parts.forEachIndexed { index, range ->
                     val partNumber = index + 1
                     val partTitle = "$titleBase · Parte $partNumber"
@@ -170,7 +232,7 @@ class CutsActivity : AppCompatActivity() {
                         fx = clipFx,
                         hasAudio = info.hasAudio,
                         onProgress = { value ->
-                            val overall = 25 + (((index + value / 100f) / total) * 75f).toInt()
+                            val overall = renderBase + (((index + value / 100f) / total) * (100 - renderBase)).toInt()
                             runOnUiThread {
                                 progress.isIndeterminate = false
                                 progress.setProgressCompat(overall.coerceIn(0, 100), true)
@@ -182,14 +244,110 @@ class CutsActivity : AppCompatActivity() {
                     Engine.saveToGallery(applicationContext, rendered.file, partTitle)
                     partDir.deleteRecursively()
                 }
-                statusText.text = "$total vídeos criados e salvos na galeria. Os títulos incluem o nome do vídeo e o número de cada parte."
+                statusText.text = "$total vídeos criados e salvos na galeria${if (usedWhisperSuggestions) " com sugestões locais" else ""}. Os títulos incluem o nome do vídeo e o número de cada parte."
                 progress.setProgressCompat(100, true)
+            } catch (cancelled: CancellationException) {
+                statusText.text = "Operação cancelada."
             } catch (e: Exception) {
                 statusText.text = "Não foi possível criar os cortes: ${Engine.friendlyError(e).take(260)}"
                 toast("Falha ao gerar os cortes")
             } finally {
                 background?.recycle()
                 batchDir?.deleteRecursively()
+                setBusy(false)
+            }
+        }
+    }
+
+    private enum class CutChoice { SUGGESTED, REGULAR, CANCEL }
+
+    private suspend fun showSuggestionsDialog(suggestions: List<SuggestedCut>, regularCount: Int): CutChoice =
+        suspendCancellableCoroutine { continuation ->
+            val preview = suggestions.take(5).mapIndexed { index, cut ->
+                "${index + 1}. ${formatTime(cut.startMs)}–${formatTime(cut.endMs)}\n${cut.excerpt}"
+            }.joinToString("\n\n")
+            val message = buildString {
+                append("Whisper transcreveu o áudio no aparelho e sugeriu ${suggestions.size} trecho(s) sem sobreposição.\n\n")
+                append(preview)
+                if (suggestions.size > 5) append("\n\n… e mais ${suggestions.size - 5} trecho(s).")
+                append("\n\nA classificação é heurística (fala, frases e palavras de destaque), não uma avaliação garantida do contexto.")
+            }
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Sugestões locais de cortes")
+                .setMessage(message)
+                .setPositiveButton("Usar sugestões") { _, _ -> if (continuation.isActive) continuation.resume(CutChoice.SUGGESTED) }
+                .setNeutralButton("Cortes regulares ($regularCount)") { _, _ -> if (continuation.isActive) continuation.resume(CutChoice.REGULAR) }
+                .setNegativeButton("Cancelar") { _, _ -> if (continuation.isActive) continuation.resume(CutChoice.CANCEL) }
+                .create()
+            dialog.setOnCancelListener { if (continuation.isActive) continuation.resume(CutChoice.CANCEL) }
+            continuation.invokeOnCancellation { dialog.dismiss() }
+            dialog.show()
+        }
+
+    private suspend fun showAnalysisFallbackDialog(reason: String): CutChoice = suspendCancellableCoroutine { continuation ->
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Análise local indisponível")
+            .setMessage("$reason\n\nVocê ainda pode criar os cortes regulares, divididos pela duração escolhida.")
+            .setPositiveButton("Usar cortes regulares") { _, _ -> if (continuation.isActive) continuation.resume(CutChoice.REGULAR) }
+            .setNegativeButton("Cancelar") { _, _ -> if (continuation.isActive) continuation.resume(CutChoice.CANCEL) }
+            .create()
+        dialog.setOnCancelListener { if (continuation.isActive) continuation.resume(CutChoice.CANCEL) }
+        continuation.invokeOnCancellation { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun formatTime(milliseconds: Long): String {
+        val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+        return "%02d:%02d".format(totalSeconds / 60L, totalSeconds % 60L)
+    }
+
+    private fun onWhisperModelButtonClicked() {
+        if (!WhisperModelStore.hasModel(this)) {
+            downloadWhisperModel()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Apagar modelo Whisper?")
+            .setMessage("O modelo ocupa cerca de 142 MiB. Apagá-lo libera espaço; será necessário baixá-lo novamente para usar as sugestões locais.")
+            .setNegativeButton("Manter") { _, _ -> }
+            .setPositiveButton("Apagar modelo") { _, _ ->
+                WhisperModelStore.deleteModel(this)
+                updateWhisperModelButton()
+                statusText.text = "Modelo local removido. A divisão regular continua disponível."
+            }
+            .show()
+    }
+
+    private fun updateWhisperModelButton() {
+        whisperModelButton.text = if (WhisperModelStore.hasModel(this)) {
+            "Apagar modelo baixado (~142 MiB)"
+        } else {
+            "Baixar modelo local (~142 MiB)"
+        }
+    }
+
+    private fun downloadWhisperModel() {
+        if (WhisperModelStore.hasModel(this)) return updateWhisperModelButton()
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                statusText.text = "Baixando modelo Whisper base; pode levar alguns minutos…"
+                WhisperModelStore.download(applicationContext) { value ->
+                    runOnUiThread {
+                        progress.isIndeterminate = false
+                        progress.setProgressCompat(value.toInt().coerceIn(0, 100), true)
+                        statusText.text = "Baixando modelo local… ${value.toInt()}%"
+                    }
+                }
+                statusText.text = "Modelo local pronto. O áudio continua sendo analisado neste aparelho."
+                toast("Modelo Whisper pronto")
+            } catch (cancelled: CancellationException) {
+                statusText.text = "Download do modelo cancelado."
+            } catch (error: Exception) {
+                statusText.text = "Não foi possível baixar o modelo: ${Engine.friendlyError(error).take(240)}"
+                toast("Falha ao baixar o modelo")
+            } finally {
+                updateWhisperModelButton()
                 setBusy(false)
             }
         }
@@ -268,6 +426,8 @@ class CutsActivity : AppCompatActivity() {
         editTitle.isEnabled = !busy
         durationSpinner.isEnabled = !busy
         templateSpinner.isEnabled = !busy
+        useWhisperCheckBox.isEnabled = !busy
+        whisperModelButton.isEnabled = !busy
         progress.visibility = if (busy) View.VISIBLE else View.GONE
         if (busy) {
             progress.isIndeterminate = true
@@ -279,7 +439,7 @@ class CutsActivity : AppCompatActivity() {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         AlertDialog.Builder(this)
             .setTitle("Configurações")
-            .setMessage("VerticalDL $version\n\nOs cortes são preparados localmente neste aparelho. A análise semântica por IA não está incluída nesta versão.")
+            .setMessage("VerticalDL $version\n\nOs cortes regulares continuam disponíveis. A sugestão opcional usa Whisper base neste aparelho; o modelo é baixado separadamente (~142 MiB), e o processamento pode consumir memória, bateria e tempo.")
             .setPositiveButton("Entendi", null)
             .show()
     }

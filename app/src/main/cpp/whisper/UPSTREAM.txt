@@ -1,0 +1,4 @@
+upstream=https://github.com/ggml-org/whisper.cpp
+commit=c331e9ca30b539cb5104150cabd654b6d6cd011c
+version=1.9.6-dev
+model=ggml-base.bin (downloaded separately; not bundled)

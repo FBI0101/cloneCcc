@@ -11,8 +11,8 @@ android {
         applicationId = "com.verticaldl.app"
         minSdk = 29          // Android 10+
         targetSdk = 34
-        versionCode = 15
-        versionName = "1.5.0"
+        versionCode = 16
+        versionName = "1.6.0"
 
         // Celulares atuais (64 e 32 bits). Deixa o APK bem menor.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
@@ -33,7 +33,19 @@ android {
     }
 
     buildTypes {
+        debug {
+            externalNativeBuild {
+                cmake { arguments += "-DCMAKE_BUILD_TYPE=Release" }
+            }
+        }
         release { isMinifyEnabled = false }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     compileOptions {

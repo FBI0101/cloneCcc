@@ -104,6 +104,33 @@
                         android:layout_marginTop="4dp"
                         android:contentDescription="Duração de cada corte" />
 
+                    <com.google.android.material.checkbox.MaterialCheckBox
+                        android:id="@+id/cutsUseWhisper"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:text="Sugerir melhores trechos com IA local"
+                        android:textColor="#17243A"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="Opcional. O áudio é analisado neste celular; o modelo Whisper base ocupa ~142 MiB e pode usar ~400 MiB ou mais de RAM. A seleção usa sinais da transcrição, não entende o contexto com precisão."
+                        android:textColor="#64748B"
+                        android:textSize="12sp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnWhisperModel"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:layout_marginTop="8dp"
+                        android:text="Baixar modelo local (~142 MiB)"
+                        android:textColor="#1769E0"
+                        app:strokeColor="#8AADE0" />
+
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -174,7 +201,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="Modo local simples: os cortes são divididos por duração, não escolhidos por análise semântica de IA."
+                android:text="Sem IA, os cortes continuam em intervalos regulares. A análise Whisper é opcional, local e pode demorar em vídeos longos."
                 android:textColor="#64748B"
                 android:textSize="12sp" />
         </LinearLayout>
