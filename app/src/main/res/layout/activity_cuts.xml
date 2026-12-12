@@ -176,6 +176,16 @@
                         android:textStyle="bold"
                         app:cornerRadius="14dp" />
 
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnCloudWhisper"
+                        style="@style/Widget.Material3.Button.OutlinedButton"
+                        android:layout_width="match_parent"
+                        android:layout_height="52dp"
+                        android:layout_marginTop="10dp"
+                        android:text="Baixar, enviar áudio e testar no GitHub"
+                        android:textColor="#1769E0"
+                        app:strokeColor="#8AADE0" />
+
                     <com.google.android.material.progressindicator.LinearProgressIndicator
                         android:id="@+id/cutsProgress"
                         android:layout_width="match_parent"
@@ -191,7 +201,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:text="Os vídeos serão salvos na galeria, em Movies/VerticalDL."
+                        android:text="Os vídeos serão salvos na galeria, em Movies/VerticalDL. O teste GitHub envia temporariamente apenas o áudio compactado; o resultado fica público por 7 dias."
                         android:textColor="#52627A"
                         android:textSize="13sp" />
                 </LinearLayout>
@@ -201,7 +211,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="14dp"
-                android:text="Sem IA, os cortes continuam em intervalos regulares. A análise Whisper é opcional, local e pode demorar em vídeos longos."
+                android:text="Os cortes regulares continuam locais. Whisper no celular é opcional; o botão GitHub envia o áudio para análise pública na nuvem e exige um token dedicado."
                 android:textColor="#64748B"
                 android:textSize="12sp" />
         </LinearLayout>

@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.RectF
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Spinner
@@ -20,6 +21,7 @@ import com.google.android.material.textfield.TextInputEditText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
@@ -34,6 +36,7 @@ class CutsActivity : AppCompatActivity() {
     private lateinit var progress: LinearProgressIndicator
     private lateinit var statusText: TextView
     private lateinit var createButton: MaterialButton
+    private lateinit var cloudWhisperButton: MaterialButton
     private lateinit var useWhisperCheckBox: com.google.android.material.checkbox.MaterialCheckBox
     private lateinit var whisperModelButton: MaterialButton
     private lateinit var templates: List<EditorTemplate>
@@ -51,6 +54,7 @@ class CutsActivity : AppCompatActivity() {
         progress = findViewById(R.id.cutsProgress)
         statusText = findViewById(R.id.cutsStatus)
         createButton = findViewById(R.id.btnCreateCuts)
+        cloudWhisperButton = findViewById(R.id.btnCloudWhisper)
         useWhisperCheckBox = findViewById(R.id.cutsUseWhisper)
         whisperModelButton = findViewById(R.id.btnWhisperModel)
         updateWhisperModelButton()
@@ -77,6 +81,7 @@ class CutsActivity : AppCompatActivity() {
             if (url == null) toast("Copie um link compatível antes de colar") else editUrl.setText(url)
         }
         createButton.setOnClickListener { createCuts() }
+        cloudWhisperButton.setOnClickListener { startCloudWhisper() }
         whisperModelButton.setOnClickListener { onWhisperModelButtonClicked() }
         findViewById<MaterialButton>(R.id.btnBackCuts).setOnClickListener { finish() }
         findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNavigationCuts)
@@ -100,6 +105,140 @@ class CutsActivity : AppCompatActivity() {
             }
         findViewById<com.google.android.material.bottomnavigation.BottomNavigationView>(R.id.bottomNavigationCuts)
             .selectedItemId = R.id.nav_cuts
+    }
+
+    private fun startCloudWhisper() {
+        val token = CloudWhisperTokenStore.read(this)
+        if (token.isNullOrBlank()) {
+            promptCloudToken { confirmCloudTransfer(it) }
+        } else {
+            confirmCloudTransfer(token)
+        }
+    }
+
+    private fun promptCloudToken(onReady: (String) -> Unit) {
+        val tokenInput = TextInputEditText(this).apply {
+            hint = "github_pat_…"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            maxLines = 1
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Token GitHub dedicado")
+            .setMessage(
+                "Crie um fine-grained token limitado ao repositório FBI0101/cloneCcc com Contents: Read and write. " +
+                    "O token será cifrado neste aparelho pelo Android Keystore e não será embutido no APK."
+            )
+            .setView(tokenInput)
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Salvar e continuar") { _, _ ->
+                val value = tokenInput.text?.toString()?.trim().orEmpty()
+                if (value.isBlank()) {
+                    toast("Cole o token dedicado do GitHub")
+                } else {
+                    runCatching { CloudWhisperTokenStore.save(this, value) }
+                        .onSuccess { confirmCloudTransfer(value) }
+                        .onFailure { toast("Não foi possível proteger o token neste aparelho") }
+                }
+            }
+            .show()
+    }
+
+    private fun confirmCloudTransfer(token: String) {
+        AlertDialog.Builder(this)
+            .setTitle("Enviar áudio temporário ao GitHub?")
+            .setMessage(
+                "O VerticalDL baixará o vídeo neste aparelho e enviará somente o áudio AAC compactado (até 30 min/20 MB) " +
+                    "para uma branch temporária pública. O Actions tentará apagar essa branch ao terminar; qualquer pessoa " +
+                    "poderá acessar o áudio enquanto a branch existir. Transcrição e sugestões ficam públicas por 7 dias."
+            )
+            .setNegativeButton("Cancelar", null)
+            .setNeutralButton("Trocar token") { _, _ -> promptCloudToken { confirmCloudTransfer(it) } }
+            .setPositiveButton("Baixar e enviar") { _, _ -> runCloudWhisper(token) }
+            .show()
+    }
+
+    private fun runCloudWhisper(token: String) {
+        val url = extractYoutubeUrl(editUrl.text?.toString().orEmpty())
+            ?: return toast("Cole um link válido do YouTube")
+        val clipSeconds = durationSpinner.selectedItemPosition.takeIf { it in durationsSeconds.indices }
+            ?.let { durationsSeconds[it] } ?: 30
+        setBusy(true)
+        lifecycleScope.launch {
+            var audioFile: File? = null
+            try {
+                statusText.text = "Baixando o vídeo neste aparelho…"
+                val download = Engine.download(applicationContext, url) { value ->
+                    runOnUiThread {
+                        progress.isIndeterminate = false
+                        progress.setProgressCompat((value * 0.25f).toInt().coerceIn(0, 25), true)
+                        statusText.text = "Baixando vídeo… ${value.toInt()}%"
+                    }
+                }
+                val info = Engine.readInfo(download.file)
+                check(info.hasAudio) { "O vídeo não contém faixa de áudio." }
+                check(info.durationMs in 1..1_800_000L) { "Para este teste, o vídeo precisa ter até 30 minutos." }
+
+                val compressedAudio = File(cacheDir, "cloud-whisper-${System.currentTimeMillis()}.m4a")
+                audioFile = compressedAudio
+                statusText.text = "Extraindo e compactando somente o áudio…"
+                FFmpegRunner.resetCancellation()
+                withContext(Dispatchers.IO) {
+                    runInterruptible {
+                        FFmpegRunner.run(
+                            applicationContext,
+                            listOf(
+                                "-i", download.file.absolutePath,
+                                "-vn", "-ac", "1", "-ar", "16000",
+                                "-c:a", "aac", "-b:a", "48k", "-movflags", "+faststart",
+                                compressedAudio.absolutePath,
+                            ),
+                            info.durationMs,
+                        ) { value ->
+                            runOnUiThread {
+                                progress.isIndeterminate = false
+                                progress.setProgressCompat((25 + value * 0.25f).toInt().coerceIn(25, 50), true)
+                                statusText.text = "Compactando áudio… ${value.toInt()}%"
+                            }
+                        }
+                    }
+                }
+                check(compressedAudio.length() in 1..20_000_000L) {
+                    "O áudio compactado excedeu 20 MB; tente um vídeo mais curto."
+                }
+
+                val submission = GitHubCloudWhisperClient.submit(token, compressedAudio, clipSeconds) { stage ->
+                    runOnUiThread {
+                        progress.isIndeterminate = false
+                        progress.setProgressCompat(65, true)
+                        statusText.text = stage
+                    }
+                }
+                progress.setProgressCompat(100, true)
+                statusText.text = "Whisper iniciado no GitHub. ID do teste: ${submission.jobId}."
+                AlertDialog.Builder(this@CutsActivity)
+                    .setTitle("Teste Whisper enviado")
+                    .setMessage(
+                        "O runner do GitHub vai transcrever o áudio e gerar sugestões de cortes de $clipSeconds segundos. " +
+                            "Abra GitHub Actions para acompanhar a execução e baixar o resultado público. ID: ${submission.jobId}."
+                    )
+                    .setNegativeButton("Fechar", null)
+                    .setPositiveButton("Abrir GitHub Actions") { _, _ ->
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(submission.actionsUrl)))
+                    }
+                    .show()
+            } catch (cancelled: CancellationException) {
+                FFmpegRunner.cancelCurrent()
+                statusText.text = "Envio para Whisper cancelado."
+            } catch (error: Exception) {
+                val detail = (error.message ?: error.toString()).trim().take(260)
+                statusText.text = "Falha no teste do GitHub: $detail"
+                toast("Não foi possível iniciar Whisper no GitHub")
+            } finally {
+                FFmpegRunner.resetCancellation()
+                withContext(Dispatchers.IO) { audioFile?.delete() }
+                setBusy(false)
+            }
+        }
     }
 
     private fun createCuts() {
@@ -424,6 +563,7 @@ class CutsActivity : AppCompatActivity() {
 
     private fun setBusy(busy: Boolean) {
         createButton.isEnabled = !busy
+        cloudWhisperButton.isEnabled = !busy
         findViewById<MaterialButton>(R.id.btnPasteCuts).isEnabled = !busy
         editUrl.isEnabled = !busy
         editTitle.isEnabled = !busy
@@ -442,7 +582,11 @@ class CutsActivity : AppCompatActivity() {
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull().orEmpty()
         AlertDialog.Builder(this)
             .setTitle("Configurações")
-            .setMessage("VerticalDL $version\n\nOs cortes regulares continuam disponíveis. A sugestão opcional usa Whisper base neste aparelho; o modelo é baixado separadamente (~142 MiB), e o processamento pode consumir memória, bateria e tempo.")
+            .setMessage("VerticalDL $version\n\nOs cortes regulares continuam disponíveis. O Whisper local é opcional e usa o modelo base no aparelho. O teste GitHub envia áudio compactado para processamento público temporário.")
+            .setNeutralButton("Apagar token GitHub") { _, _ ->
+                CloudWhisperTokenStore.clear(this)
+                toast("Token removido deste aparelho")
+            }
             .setPositiveButton("Entendi", null)
             .show()
     }
